@@ -1,0 +1,63 @@
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+build/
+dist/
+
+# Virtual environments
+venv/
+.venv/
+env/
+.conda/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Testing and coverage
+.pytest_cache/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# Machine learning artifacts
+*.pkl
+*.pickle
+*.joblib
+*.onnx
+
+# Uploaded datasets
+storage/datasets/*
+!storage/datasets/.gitkeep
+
+# Trained models
+storage/models/*
+!storage/models/.gitkeep
+
+# Frontend
+node_modules/
+frontend/dist/
+frontend/.vite/
+npm-debug.log*
+
+# IDE and editors
+.vscode/
+.idea/
+
+# Operating system
+.DS_Store
+Thumbs.db
+
+# Logs and temporary files
+*.log
+*.tmp
+
+# Jupyter Notebook
+.ipynb_checkpoints/
+
+# Local editor history
+.history/
