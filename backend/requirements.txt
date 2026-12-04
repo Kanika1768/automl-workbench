@@ -1,0 +1,9 @@
+
+# Backend framework
+fastapi==0.165.1
+uvicorn[standard]==0.55.0
+pydantic==2.14.4
+
+# Testing
+pytest==9.2.0
+httpx2==2.17.1

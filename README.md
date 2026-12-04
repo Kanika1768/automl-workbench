@@ -104,7 +104,82 @@ accessible typography and interactive data visualizations.
 - Maintain modular and testable code.
 - Protect sensitive information and user data.
 
+
 ## Getting Started
 
-Installation and execution instructions will be added
-as the application modules are implemented.
+### Prerequisites
+
+- Python 3.11
+- Git
+- Conda (recommended for local development)
+
+### Backend Setup
+
+Clone the repository:
+
+```bash
+git clone https://github.com/Kanika1768/automl-workbench.git
+cd automl-workbench
+```
+
+Create and activate a Python environment:
+
+```bash
+conda create -n automl-workbench python=3.11 -y
+conda activate automl-workbench
+```
+
+Install backend dependencies:
+
+```bash
+cd backend
+python -m pip install -r requirements.txt
+```
+
+### Running the Backend
+
+```bash
+python -m uvicorn app.main:app --reload --host 127.0.0.1 --port 8000
+```
+
+The backend will be available at:
+
+- API: http://127.0.0.1:8000
+- Health Check: http://127.0.0.1:8000/health
+- Swagger UI: http://127.0.0.1:8000/docs
+- ReDoc: http://127.0.0.1:8000/redoc
+
+### Running Tests
+
+From the backend directory:
+
+```bash
+python -m pytest tests/ -v
+```
+
+The initial test suite covers application metadata,
+health checks, invalid routes, and unsupported HTTP methods.
+
+## Development Status
+
+The project is currently under active development.
+
+### Implemented
+
+- Modular project structure
+- FastAPI backend initialization
+- Root and health-check endpoints
+- Automatically generated OpenAPI documentation
+- Automated API tests
+- Version-pinned direct backend dependencies
+
+### Upcoming
+
+- Pydantic request and response schemas
+- Database integration
+- User authentication and authorization
+- Dataset management
+- Automated machine learning pipeline
+- Experiment tracking
+- Model registry and serving
+- React frontend
