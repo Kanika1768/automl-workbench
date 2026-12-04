@@ -8,17 +8,27 @@ from app.config import Settings, get_settings
 @pytest.fixture(autouse=True)
 def isolate_settings(monkeypatch):
     variables = {
+        # Application configuration
         "APP_NAME",
         "APP_VERSION",
         "APP_DESCRIPTION",
         "ENVIRONMENT",
+
+        # Database configuration
         "DB_HOST",
         "DB_PORT",
         "DB_NAME",
         "DB_USER",
-        "DB_PASSWORD"
-    }
+        "DB_PASSWORD",
 
+        # Authentication configuration
+        "JWT_SECRET_KEY",
+        "JWT_ALGORITHM",
+        "JWT_ISSUER",
+        "JWT_AUDIENCE",
+        "ACCESS_TOKEN_EXPIRE_MINUTES",
+        "REFRESH_TOKEN_EXPIRE_DAYS"
+    }
 
     for variable in list(os.environ):
         if variable.upper() in variables:
@@ -29,6 +39,9 @@ def isolate_settings(monkeypatch):
     yield
 
     get_settings.cache_clear()
+
+
+# Application configuration tests
 
 def test_default_settings():
     settings = Settings(_env_file=None)
@@ -83,6 +96,9 @@ def test_settings_cache(monkeypatch):
     second = get_settings()
 
     assert first is second
+
+
+# Database configuration tests
 
 def test_database_url_creation():
     settings = Settings(
@@ -145,3 +161,78 @@ def test_database_password_masking():
     assert str(settings.db_password) == "**********"
     assert password not in repr(settings)
     assert password not in str(settings.database_url)
+
+
+# Authentication configuration tests
+
+def test_default_authentication_settings():
+    settings = Settings(_env_file=None)
+
+    assert settings.jwt_algorithm == "HS256"
+    assert settings.jwt_issuer == "automl-workbench"
+    assert settings.jwt_audience == "automl-workbench-api"
+    assert settings.access_token_expire_minutes == 30
+    assert settings.refresh_token_expire_days == 7
+    assert settings.jwt_secret_key is None
+
+
+def test_valid_jwt_signing_key():
+    secret = "a" * 64
+
+    settings = Settings(
+        _env_file=None,
+        jwt_secret_key=secret
+    )
+
+    assert settings.jwt_signing_key == secret
+
+
+@pytest.mark.parametrize(
+    "secret",
+    [None, "", "weak-secret", " " * 64]
+)
+def test_invalid_jwt_signing_key(secret):
+    settings = Settings(
+        _env_file=None,
+        jwt_secret_key=secret
+    )
+
+    with pytest.raises(ValueError):
+        _ = settings.jwt_signing_key
+
+
+def test_jwt_secret_masking():
+    secret = "a" * 64
+
+    settings = Settings(
+        _env_file=None,
+        jwt_secret_key=secret
+    )
+
+    assert secret not in str(settings)
+    assert secret not in repr(settings)
+    assert str(settings.jwt_secret_key) == "**********"
+
+
+@pytest.mark.parametrize(
+    "field_name, invalid_value",
+    [
+        ("jwt_algorithm", "none"),
+        ("jwt_algorithm", "HS512"),
+        ("jwt_issuer", ""),
+        ("jwt_audience", ""),
+        ("access_token_expire_minutes", 0),
+        ("access_token_expire_minutes", 61),
+        ("refresh_token_expire_days", 0),
+        ("refresh_token_expire_days", 31)
+    ]
+)
+def test_invalid_authentication_settings(
+    field_name,
+    invalid_value
+):
+    with pytest.raises(ValidationError):
+        Settings(
+            _env_file=None,
+            **{field_name: invalid_value}
+        )

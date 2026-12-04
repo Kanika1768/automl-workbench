@@ -27,7 +27,8 @@ def get_engine() -> Engine:
         max_overflow=10,
         pool_timeout=30,
         connect_args={"connect_timeout": 5},
-        echo=False
+        echo=False,
+        hide_parameters=True
     )
 
 

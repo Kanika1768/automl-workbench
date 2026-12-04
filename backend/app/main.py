@@ -12,6 +12,15 @@ from app.schemas.common import (
     ReadinessResponse,
     ErrorResponse
 )
+from fastapi.exceptions import RequestValidationError
+
+from app.core.exception_handlers import (
+    validation_exception_handler
+)
+
+from app.routers.auth import (
+    router as auth_router
+)
 
 
 settings = get_settings()
@@ -24,7 +33,17 @@ app = FastAPI(
     description=settings.app_description,
     version=settings.app_version
 )
+# Register centralized exception handlers
 
+app.add_exception_handler(
+    RequestValidationError,
+    validation_exception_handler
+)
+
+
+# Register application routers
+
+app.include_router(auth_router)
 
 @app.get(
     "/",

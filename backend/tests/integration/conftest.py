@@ -18,10 +18,11 @@ def test_engine():
     )
 
     engine = create_engine(
-        test_url,
-        pool_pre_ping=True,
-        connect_args={"connect_timeout": 5},
-        echo=False
+    test_url,
+    pool_pre_ping=True,
+    connect_args={"connect_timeout": 5},
+    echo=False,
+    hide_parameters=True
     )
 
     try:

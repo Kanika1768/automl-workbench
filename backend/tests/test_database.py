@@ -59,3 +59,13 @@ def test_get_db_rolls_back_on_exception(monkeypatch):
     mock_session.rollback.assert_called_once()
     mock_session.close.assert_called_once()
     mock_session.commit.assert_not_called()
+
+def test_engine_hides_sensitive_parameters():
+
+    from app.database import get_engine
+
+    engine = get_engine()
+
+    assert engine.hide_parameters is True
+
+    assert engine.echo is False

@@ -15,6 +15,7 @@ class Settings(BaseSettings):
     # Application configuration
     app_name: str = "AutoML Workbench"
     app_version: str = "0.1.0"
+
     app_description: str = (
         "Backend API for automated machine learning, "
         "experiment tracking and model serving."
@@ -26,10 +27,43 @@ class Settings(BaseSettings):
 
     # Database configuration
     db_host: str = "127.0.0.1"
-    db_port: int = Field(default=5432, ge=1, le=65535)
+
+    db_port: int = Field(
+        default=5432,
+        ge=1,
+        le=65535
+    )
+
     db_name: str = "automl_workbench"
     db_user: str = "automl_user"
     db_password: SecretStr | None = None
+
+    # Authentication configuration
+    jwt_secret_key: SecretStr | None = None
+
+    jwt_algorithm: Literal["HS256"] = "HS256"
+
+    jwt_issuer: str = Field(
+        default="automl-workbench",
+        min_length=1
+    )
+
+    jwt_audience: str = Field(
+        default="automl-workbench-api",
+        min_length=1
+    )
+
+    access_token_expire_minutes: int = Field(
+        default=30,
+        ge=1,
+        le=60
+    )
+
+    refresh_token_expire_days: int = Field(
+        default=7,
+        ge=1,
+        le=30
+    )
 
     model_config = SettingsConfigDict(
         env_file=BASE_DIR / ".env",
@@ -45,7 +79,9 @@ class Settings(BaseSettings):
             self.db_password is None
             or not self.db_password.get_secret_value()
         ):
-            raise ValueError("Database password is not configured.")
+            raise ValueError(
+                "Database password is not configured."
+            )
 
         return URL.create(
             drivername="postgresql+psycopg",
@@ -55,6 +91,28 @@ class Settings(BaseSettings):
             port=self.db_port,
             database=self.db_name
         )
+
+    @property
+    def jwt_signing_key(self) -> str:
+
+        if self.jwt_secret_key is None:
+            raise ValueError(
+                "JWT signing secret is not configured."
+            )
+
+        secret = self.jwt_secret_key.get_secret_value()
+
+        if not secret.strip():
+            raise ValueError(
+                "JWT signing secret is not configured."
+            )
+
+        if len(secret.encode("utf-8")) < 32:
+            raise ValueError(
+                "JWT signing secret must be at least 32 bytes."
+            )
+
+        return secret
 
 
 @lru_cache
