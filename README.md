@@ -136,6 +136,32 @@ cd backend
 python -m pip install -r requirements.txt
 ```
 
+### Environment Configuration
+
+From the project root, create a local environment file:
+
+```bash
+cp -n .env.example .env
+```
+
+The application uses Pydantic Settings to load and validate
+configuration from environment variables and the root `.env` file.
+
+| Variable | Default | Description |
+|---|---|---|
+| APP_NAME | AutoML Workbench | Application name |
+| APP_VERSION | 0.1.0 | Current API version |
+| APP_DESCRIPTION | See .env.example | API description |
+| ENVIRONMENT | development | Application environment |
+
+Supported environments are `development`, `testing`, and
+`production`.
+
+Environment variables take precedence over values in `.env`.
+
+The `.env` file is excluded from version control.
+Never commit credentials or sensitive configuration values.
+
 ### Running the Backend
 
 ```bash
@@ -162,7 +188,13 @@ health checks, invalid routes, and unsupported HTTP methods.
 
 ## Development Status
 
-The project is currently under active development.
+
+- Pydantic response schemas and structured OpenAPI documentation
+- Centralized configuration management using Pydantic Settings
+- Environment-based configuration with a safe `.env.example` template
+- Cached application settings
+- Automated API, configuration and schema validation tests
+
 
 ### Implemented
 

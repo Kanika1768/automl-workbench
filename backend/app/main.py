@@ -1,24 +1,37 @@
 
 from fastapi import FastAPI
 
+from app.config import get_settings
+from app.schemas.common import RootResponse, HealthResponse
+
+
+settings = get_settings()
+
+
 app = FastAPI(
-    title="AutoML Workbench API",
-    description="Backend API for automated machine learning, experiment tracking and model serving.",
-    version="0.1.0"
+    title=f"{settings.app_name} API",
+    description=settings.app_description,
+    version=settings.app_version
 )
 
 
-@app.get("/", tags=["General"])
-def root():
-    return {
-        "name": "AutoML Workbench",
-        "version": "0.1.0",
-        "message": "Welcome to AutoML Workbench API"
-    }
+@app.get(
+    "/",
+    response_model=RootResponse,
+    tags=["General"]
+)
+def root() -> RootResponse:
+    return RootResponse(
+        name=settings.app_name,
+        version=settings.app_version,
+        message=f"Welcome to {settings.app_name} API"
+    )
 
 
-@app.get("/health", tags=["Health"])
-def health_check():
-    return {
-        "status": "healthy"
-    }
+@app.get(
+    "/health",
+    response_model=HealthResponse,
+    tags=["Health"]
+)
+def health_check() -> HealthResponse:
+    return HealthResponse(status="healthy")
