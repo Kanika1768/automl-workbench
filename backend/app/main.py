@@ -21,6 +21,9 @@ from app.core.exception_handlers import (
 from app.routers.auth import (
     router as auth_router
 )
+from app.routers.dataset import (
+    router as dataset_router
+)
 
 
 settings = get_settings()
@@ -44,6 +47,8 @@ app.add_exception_handler(
 # Register application routers
 
 app.include_router(auth_router)
+
+app.include_router(dataset_router)
 
 @app.get(
     "/",
