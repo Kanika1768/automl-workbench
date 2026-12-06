@@ -2,7 +2,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
 
@@ -65,6 +65,37 @@ class Settings(BaseSettings):
         le=30
     )
 
+    # Dataset configuration
+    dataset_storage_dir: Path = Path("storage/datasets")
+
+    max_dataset_size_mb: int = Field(
+        default=50,
+        ge=1,
+        le=500
+    )
+
+    max_dataset_rows: int = Field(
+        default=100_000,
+        ge=1
+    )
+
+    max_dataset_columns: int = Field(
+        default=200,
+        ge=1
+    )
+
+    default_preview_rows: int = Field(
+        default=10,
+        ge=1
+    )
+
+    max_preview_rows: int = Field(
+        default=100,
+        ge=1,
+        le=1000
+    )
+
+    # Settings configuration
     model_config = SettingsConfigDict(
         env_file=BASE_DIR / ".env",
         env_file_encoding="utf-8",
@@ -72,6 +103,33 @@ class Settings(BaseSettings):
         extra="ignore"
     )
 
+    # Dataset configuration validation
+    @model_validator(mode="after")
+    def validate_dataset_configuration(self) -> "Settings":
+
+        if self.default_preview_rows > self.max_preview_rows:
+            raise ValueError(
+                "Default preview rows cannot exceed maximum preview rows."
+            )
+
+        return self
+
+    # Dataset storage path
+    @property
+    def dataset_storage_path(self) -> Path:
+
+        if self.dataset_storage_dir.is_absolute():
+            return self.dataset_storage_dir.resolve()
+
+        return (BASE_DIR / self.dataset_storage_dir).resolve()
+
+    # Maximum dataset size in bytes
+    @property
+    def max_dataset_size_bytes(self) -> int:
+
+        return self.max_dataset_size_mb * 1024 * 1024
+
+    # Database connection URL
     @property
     def database_url(self) -> URL:
 
@@ -92,6 +150,7 @@ class Settings(BaseSettings):
             database=self.db_name
         )
 
+    # JWT signing key
     @property
     def jwt_signing_key(self) -> str:
 
