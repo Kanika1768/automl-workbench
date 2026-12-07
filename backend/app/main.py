@@ -3,7 +3,6 @@ import logging
 from fastapi import FastAPI, HTTPException, status
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
-
 from app.config import get_settings
 from app.database import get_engine
 from app.schemas.common import (
@@ -24,6 +23,8 @@ from app.routers.auth import (
 from app.routers.dataset import (
     router as dataset_router
 )
+from app.routers.analysis import router as analysis_router
+
 
 
 settings = get_settings()
@@ -49,6 +50,7 @@ app.add_exception_handler(
 app.include_router(auth_router)
 
 app.include_router(dataset_router)
+app.include_router(analysis_router)
 
 @app.get(
     "/",
