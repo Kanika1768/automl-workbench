@@ -7,6 +7,7 @@ from pathlib import Path
 import pandas as pd
 
 from app.config import Settings
+from app.utils.csv_reader import read_csv_dataframe
 
 
 class CSVValidationError(ValueError):
@@ -162,13 +163,7 @@ def validate_csv(
     )
 
     try:
-        dataframe = pd.read_csv(
-            file_path,
-            encoding="utf-8-sig",
-            sep=",",
-            on_bad_lines="error",
-            low_memory=False
-        )
+        dataframe = read_csv_dataframe(file_path)
 
     except (
         pd.errors.EmptyDataError,

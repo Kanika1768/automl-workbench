@@ -25,8 +25,11 @@ from app.utils.csv_validator import validate_csv
 
 from app.utils.dataset_storage import (
     save_dataset_file,
-    delete_dataset_file,
-    get_dataset_file_path
+    delete_dataset_file
+)
+from app.utils.dataset_loader import (
+    load_dataset_dataframe,
+    DatasetLoadError
 )
 
 
@@ -276,45 +279,25 @@ def preview_dataset(
         dataset_id
     )
 
-    file_path = get_dataset_file_path(
-        dataset.storage_filename,
-        settings
-    )
+    try:
+        dataframe = load_dataset_dataframe(
+            dataset,
+            settings
+        )
 
-    if not file_path.is_file():
+    except DatasetLoadError as exc:
         raise DatasetFileUnavailableError(
             "Dataset file is unavailable."
-        )
-
-    try:
-        dataframe = pd.read_csv(
-            file_path,
-            encoding="utf-8-sig",
-            sep=",",
-            nrows=rows,
-            on_bad_lines="error"
-        )
-
-    except (
-        OSError,
-        ValueError,
-        pd.errors.ParserError
-    ) as exc:
-        raise DatasetFileUnavailableError(
-            "Dataset file could not be read."
         ) from exc
 
-    if dataframe.columns.tolist() != dataset.column_names:
-        raise DatasetFileUnavailableError(
-            "Dataset columns do not match stored metadata."
-        )
+    preview = dataframe.head(rows)
 
     preview_rows = [
         [
             normalize_cell_value(value)
             for value in row
         ]
-        for row in dataframe.itertuples(
+        for row in preview.itertuples(
             index=False,
             name=None
         )
@@ -327,7 +310,6 @@ def preview_dataset(
         total_rows=dataset.row_count,
         preview_rows=len(preview_rows)
     )
-
 
 def delete_dataset(
     db: Session,
