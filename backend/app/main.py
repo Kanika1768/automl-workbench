@@ -24,6 +24,7 @@ from app.routers.dataset import (
     router as dataset_router
 )
 from app.routers.analysis import router as analysis_router
+from app.routers.experiments import router as experiments_router
 
 
 
@@ -51,6 +52,7 @@ app.include_router(auth_router)
 
 app.include_router(dataset_router)
 app.include_router(analysis_router)
+app.include_router(experiments_router)
 
 @app.get(
     "/",
