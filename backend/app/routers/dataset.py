@@ -35,9 +35,9 @@ from app.services import dataset as dataset_service
 
 from app.services.dataset import (
     DatasetNotFoundError,
-    DatasetFileUnavailableError
+    DatasetFileUnavailableError,
+    DatasetInUseError,
 )
-
 from app.utils.csv_validator import CSVValidationError
 
 from app.utils.dataset_storage import (
@@ -288,6 +288,7 @@ def preview_dataset(
     return result
 
 
+
 # Delete owned dataset
 
 @router.delete(
@@ -295,31 +296,35 @@ def preview_dataset(
     status_code=status.HTTP_204_NO_CONTENT,
     response_class=Response,
     responses={
-        404: {"model": ErrorResponse}
-    }
+        404: {"model": ErrorResponse},
+        409: {"model": ErrorResponse},
+    },
 )
 def delete_dataset(
     dataset_id: UUID,
     db: DatabaseSession,
     current_user: CurrentUser,
-    settings: DatasetSettings
+    settings: DatasetSettings,
 ) -> Response:
 
     try:
-
         dataset_service.delete_dataset(
             db=db,
             user_id=current_user.id,
             dataset_id=dataset_id,
-            settings=settings
+            settings=settings,
         )
 
     except DatasetNotFoundError:
-
         raise dataset_not_found() from None
 
-    except (SQLAlchemyError, OSError):
+    except DatasetInUseError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from None
 
+    except (SQLAlchemyError, OSError):
         raise internal_error() from None
 
     response = Response(

@@ -31,7 +31,8 @@ from app.utils.dataset_loader import (
     load_dataset_dataframe,
     DatasetLoadError
 )
-
+from sqlalchemy.exc import IntegrityError
+from app.models.experiment import Experiment
 
 logger = logging.getLogger(__name__)
 
@@ -311,33 +312,89 @@ def preview_dataset(
         preview_rows=len(preview_rows)
     )
 
+
 def delete_dataset(
     db: Session,
     user_id: UUID,
     dataset_id: UUID,
-    settings: Settings
+    settings: Settings,
 ) -> None:
-    """Delete an owned dataset and clean up its file."""
-
-    dataset = get_owned_dataset(
-        db,
-        user_id,
-        dataset_id,
-        lock=True
-    )
-
-    storage_filename = dataset.storage_filename
+    """Delete an owned dataset only when it is not in use."""
 
     try:
+        dataset = get_owned_dataset(
+            db=db,
+            user_id=user_id,
+            dataset_id=dataset_id,
+            lock=True,
+        )
+
+        storage_filename = dataset.storage_filename
+
+        has_experiments = db.scalar(
+            select(
+                select(Experiment.id)
+                .where(
+                    Experiment.dataset_id == dataset.id
+                )
+                .exists()
+            )
+        )
+
+        if has_experiments:
+            raise DatasetInUseError(
+                "Cannot delete a dataset referenced "
+                "by existing experiments."
+            )
+
         db.delete(dataset)
         db.commit()
+
+    except IntegrityError as exc:
+        db.rollback()
+
+        original_error = exc.orig
+
+        sqlstate = getattr(
+            original_error,
+            "sqlstate",
+            None,
+        )
+
+        diagnostic = getattr(
+            original_error,
+            "diag",
+            None,
+        )
+
+        constraint_name = getattr(
+            diagnostic,
+            "constraint_name",
+            None,
+        )
+
+        if (
+            sqlstate == "23503"
+            and constraint_name
+            == "experiments_dataset_id_fkey"
+        ):
+            raise DatasetInUseError(
+                "Cannot delete a dataset referenced "
+                "by existing experiments."
+            ) from exc
+
+        raise
 
     except Exception:
         db.rollback()
         raise
 
-    # Remove the file only after a successful DB commit.
+    # Remove the stored file only after a successful
+    # database commit.
     cleanup_dataset_file(
         storage_filename,
-        settings
+        settings,
     )
+
+class DatasetInUseError(RuntimeError):
+    """Raised when a dataset is referenced by experiments."""

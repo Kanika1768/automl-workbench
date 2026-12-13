@@ -8,8 +8,9 @@ from sqlalchemy import select, func
 from app.config import get_settings
 from app.database import get_db
 from app.main import app
-from app.models import User, Dataset
+from app.models import User, Dataset, Experiment
 
+from app.schemas.training import ExperimentConfig
 
 pytestmark = pytest.mark.integration
 
@@ -861,3 +862,248 @@ def test_complete_dataset_lifecycle(
     assert final_listing.json()["total"] == 0
 
     assert final_listing.json()["datasets"] == []
+
+
+# ============================================================
+# Dataset deletion conflict tests
+# ============================================================
+
+
+@pytest.fixture
+def linked_experiment(db_session, uploaded_dataset):
+    """Create an experiment referencing the uploaded dataset."""
+
+    configuration = ExperimentConfig.model_validate({
+        "data_preparation": {
+            "feature_selection": {
+                "target_column": "salary",
+            },
+        },
+    })
+
+    experiment = Experiment(
+        dataset_id=UUID(uploaded_dataset["id"]),
+        name="Dataset Conflict Test Experiment",
+        description="Tests dataset deletion protection.",
+        configuration=configuration.model_dump(
+            mode="json"
+        ),
+    )
+
+    db_session.add(experiment)
+    db_session.flush()
+    db_session.commit()
+
+    return experiment
+
+
+def test_delete_referenced_dataset_returns_conflict(
+    client,
+    owner,
+    uploaded_dataset,
+    linked_experiment,
+    db_session,
+    dataset_settings,
+):
+    dataset_id = UUID(uploaded_dataset["id"])
+
+    experiment_id = linked_experiment.id
+
+    stored = db_session.get(
+        Dataset,
+        dataset_id,
+    )
+
+    file_path = (
+        dataset_settings.dataset_storage_path
+        / stored.storage_filename
+    )
+
+    original_content = file_path.read_bytes()
+
+    response = client.delete(
+        f"{DATASET_PREFIX}/{dataset_id}",
+        headers=owner["headers"],
+    )
+
+    assert response.status_code == 409
+
+    assert response.json() == {
+        "detail": (
+            "Cannot delete a dataset referenced "
+            "by existing experiments."
+        )
+    }
+
+    db_session.expire_all()
+
+    assert db_session.get(
+        Dataset,
+        dataset_id,
+    ) is not None
+
+    assert db_session.get(
+        Experiment,
+        experiment_id,
+    ) is not None
+
+    assert file_path.is_file()
+
+    assert file_path.read_bytes() == original_content
+
+
+def test_foreign_user_cannot_discover_dataset_conflict(
+    client,
+    other_user,
+    uploaded_dataset,
+    linked_experiment,
+    db_session,
+):
+    dataset_id = UUID(uploaded_dataset["id"])
+
+    experiment_id = linked_experiment.id
+
+    response = client.delete(
+        f"{DATASET_PREFIX}/{dataset_id}",
+        headers=other_user["headers"],
+    )
+
+    assert response.status_code == 404
+
+    assert response.json() == {
+        "detail": "Dataset not found."
+    }
+
+    db_session.expire_all()
+
+    assert db_session.get(
+        Dataset,
+        dataset_id,
+    ) is not None
+
+    assert db_session.get(
+        Experiment,
+        experiment_id,
+    ) is not None
+
+
+def test_unauthenticated_user_cannot_delete_referenced_dataset(
+    client,
+    uploaded_dataset,
+    linked_experiment,
+    db_session,
+):
+    dataset_id = UUID(uploaded_dataset["id"])
+
+    response = client.delete(
+        f"{DATASET_PREFIX}/{dataset_id}",
+    )
+
+    assert response.status_code == 401
+
+    assert response.json() == {
+        "detail": "Could not validate credentials."
+    }
+
+    assert db_session.get(
+        Dataset,
+        dataset_id,
+    ) is not None
+
+
+def test_dataset_remains_accessible_after_conflict(
+    client,
+    owner,
+    uploaded_dataset,
+    linked_experiment,
+):
+    dataset_id = uploaded_dataset["id"]
+
+    deletion = client.delete(
+        f"{DATASET_PREFIX}/{dataset_id}",
+        headers=owner["headers"],
+    )
+
+    assert deletion.status_code == 409
+
+    metadata = client.get(
+        f"{DATASET_PREFIX}/{dataset_id}",
+        headers=owner["headers"],
+    )
+
+    assert metadata.status_code == 200
+
+    assert metadata.json()["id"] == dataset_id
+
+    assert_no_cache(metadata)
+
+    preview = client.get(
+        f"{DATASET_PREFIX}/{dataset_id}/preview",
+        headers=owner["headers"],
+    )
+
+    assert preview.status_code == 200
+
+    assert preview.json()["dataset_id"] == dataset_id
+
+    assert_no_cache(preview)
+
+
+def test_dataset_deletion_after_experiment_removal(
+    client,
+    owner,
+    uploaded_dataset,
+    linked_experiment,
+    db_session,
+    dataset_settings,
+):
+    dataset_id = UUID(uploaded_dataset["id"])
+
+    stored = db_session.get(
+        Dataset,
+        dataset_id,
+    )
+
+    file_path = (
+        dataset_settings.dataset_storage_path
+        / stored.storage_filename
+    )
+
+    assert file_path.is_file()
+
+    blocked = client.delete(
+        f"{DATASET_PREFIX}/{dataset_id}",
+        headers=owner["headers"],
+    )
+
+    assert blocked.status_code == 409
+
+    db_session.delete(linked_experiment)
+    db_session.commit()
+
+    response = client.delete(
+        f"{DATASET_PREFIX}/{dataset_id}",
+        headers=owner["headers"],
+    )
+
+    assert response.status_code == 204
+
+    assert response.content == b""
+
+    assert_no_cache(response)
+
+    db_session.expire_all()
+
+    assert db_session.get(
+        Dataset,
+        dataset_id,
+    ) is None
+
+    assert not file_path.exists()
+
+    metadata = client.get(
+        f"{DATASET_PREFIX}/{dataset_id}",
+        headers=owner["headers"],
+    )
+
+    assert metadata.status_code == 404
