@@ -94,6 +94,14 @@ class Settings(BaseSettings):
         ge=1,
         le=1000
     )
+        # Model artifact configuration
+    model_storage_dir: Path = Path("storage/models")
+
+    max_model_size_mb: int = Field(
+        default=200,
+        ge=1,
+        le=2000
+    )
 
     # Settings configuration
     model_config = SettingsConfigDict(
@@ -128,6 +136,24 @@ class Settings(BaseSettings):
     def max_dataset_size_bytes(self) -> int:
 
         return self.max_dataset_size_mb * 1024 * 1024
+
+
+        # Model artifact storage path
+    @property
+    def model_storage_path(self) -> Path:
+
+        if self.model_storage_dir.is_absolute():
+            return self.model_storage_dir.resolve()
+
+        return (BASE_DIR / self.model_storage_dir).resolve()
+
+    # Maximum model artifact size in bytes
+    @property
+    def max_model_size_bytes(self) -> int:
+
+        return self.max_model_size_mb * 1024 * 1024
+
+
 
     # Database connection URL
     @property

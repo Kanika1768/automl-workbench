@@ -13,6 +13,7 @@ from sqlalchemy import (
     Uuid,
     func,
     text,
+    UniqueConstraint,
 )
 
 from sqlalchemy.dialects.postgresql import JSONB
@@ -27,6 +28,12 @@ class TrainingRun(Base):
     __tablename__ = "training_runs"
 
     __table_args__ = (
+                # Support experiment-consistent model registration.
+        UniqueConstraint(
+            "id",
+            "experiment_id",
+            name="uq_training_runs_id_experiment_id",
+        ),
         # Supported lifecycle states.
         CheckConstraint(
             "status IN "
