@@ -136,10 +136,10 @@ def other_user(make_user):
 def settings(tmp_path):
     return get_settings().model_copy(
         update={
-            "dataset_storage_dir": tmp_path,
+            "dataset_storage_dir": tmp_path / "datasets",
+            "model_storage_dir": tmp_path / "models",
         }
     )
-
 
 @pytest.fixture
 def iris_dataframe():
@@ -282,11 +282,13 @@ def successful_run(
     db_session,
     running_context,
     training_result,
+    settings,
 ):
     return complete_training_run(
         db=db_session,
         context=running_context,
         result=training_result,
+        settings=settings,
     )
 
 # ============================================================
@@ -837,6 +839,7 @@ def test_configuration_snapshot_preserved_after_update(
     experiment,
     running_context,
     training_result,
+    settings,
 ):
     original_configuration = (
         running_context.configuration.model_dump(
@@ -867,6 +870,7 @@ def test_configuration_snapshot_preserved_after_update(
         db=db_session,
         context=running_context,
         result=training_result,
+        settings=settings,
     )
 
     assert response.status == "succeeded"
@@ -1094,12 +1098,14 @@ def test_cannot_complete_already_successful_run(
     running_context,
     training_result,
     successful_run,
+    settings,
 ):
     with pytest.raises(InvalidTrainingRunStateError):
         complete_training_run(
             db=db_session,
             context=running_context,
             result=training_result,
+            settings=settings,
         )
 
     stored = db_session.get(
@@ -1114,6 +1120,7 @@ def test_cannot_complete_failed_run(
     db_session,
     running_context,
     training_result,
+    settings,
 ):
     fail_training_run(
         db=db_session,
@@ -1126,6 +1133,7 @@ def test_cannot_complete_failed_run(
             db=db_session,
             context=running_context,
             result=training_result,
+            settings=settings,
         )
 
     stored = db_session.get(
@@ -1376,6 +1384,7 @@ def test_reject_configuration_mismatch(
     db_session,
     running_context,
     training_result,
+    settings,
 ):
     invalid_result = replace(
         training_result,
@@ -1390,6 +1399,7 @@ def test_reject_configuration_mismatch(
             db=db_session,
             context=running_context,
             result=invalid_result,
+            settings=settings,
         )
 
     stored = db_session.get(
@@ -1405,6 +1415,7 @@ def test_reject_dataset_checksum_mismatch(
     db_session,
     running_context,
     training_result,
+    settings,
 ):
     running_context.dataset.sha256_checksum = "0" * 64
 
@@ -1416,6 +1427,7 @@ def test_reject_dataset_checksum_mismatch(
             db=db_session,
             context=running_context,
             result=training_result,
+            settings=settings,
         )
 
     stored = db_session.get(
@@ -1431,6 +1443,7 @@ def test_reject_dataset_sample_count_mismatch(
     db_session,
     running_context,
     training_result,
+    settings,
 ):
     running_context.dataset.row_count += 1
 
@@ -1442,6 +1455,7 @@ def test_reject_dataset_sample_count_mismatch(
             db=db_session,
             context=running_context,
             result=training_result,
+            settings=settings,
         )
 
     stored = db_session.get(
@@ -1456,6 +1470,7 @@ def test_reject_invalid_evaluation_result(
     db_session,
     running_context,
     training_result,
+    settings,
 ):
     evaluation = deepcopy(
         training_result.evaluation_result
@@ -1473,6 +1488,7 @@ def test_reject_invalid_evaluation_result(
             db=db_session,
             context=running_context,
             result=invalid_result,
+            settings=settings,
         )
 
     stored = db_session.get(

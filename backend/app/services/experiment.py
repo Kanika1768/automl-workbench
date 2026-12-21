@@ -18,7 +18,7 @@ from app.schemas.experiment import (
 from app.schemas.training import ExperimentConfig
 
 from app.services.dataset import get_owned_dataset
-
+from app.models.registered_model import RegisteredModel
 
 ACTIVE_RUN_STATUSES = ("pending", "running")
 
@@ -38,6 +38,9 @@ class InvalidExperimentConfigurationError(ValueError):
 
 class ExperimentHasActiveRunError(RuntimeError):
     """Raised when an experiment has an active training run."""
+
+class ExperimentHasRegisteredModelsError(RuntimeError):
+    """Raised when an experiment contains registered models."""
 
 
 # ============================================================
@@ -380,10 +383,25 @@ def has_active_training_run(
 
     return bool(db.scalar(statement))
 
+def has_registered_models(
+    db: Session,
+    experiment_id: UUID,
+) -> bool:
+    """Check whether an experiment contains registered models."""
 
+    statement = select(
+        select(RegisteredModel.id)
+        .where(
+            RegisteredModel.experiment_id == experiment_id
+        )
+        .exists()
+    )
+
+    return bool(db.scalar(statement))
 # ============================================================
 # Experiment deletion
 # ============================================================
+
 
 
 def delete_experiment(
@@ -391,7 +409,7 @@ def delete_experiment(
     user_id: UUID,
     experiment_id: UUID,
 ) -> None:
-    """Delete an experiment when no training run is active."""
+    """Delete an experiment without active runs or registered models."""
 
     try:
         experiment = get_owned_experiment(
@@ -400,6 +418,8 @@ def delete_experiment(
             experiment_id=experiment_id,
             lock=True,
         )
+
+        # Prevent deletion during active training.
 
         if has_active_training_run(
             db=db,
@@ -410,7 +430,20 @@ def delete_experiment(
                 "active training run."
             )
 
+        # Protect registered model metadata and artifacts.
+
+        if has_registered_models(
+            db=db,
+            experiment_id=experiment.id,
+        ):
+            raise ExperimentHasRegisteredModelsError(
+                "Cannot delete an experiment containing "
+                "registered models. Delete the registered "
+                "models first."
+            )
+
         db.delete(experiment)
+
         db.commit()
 
     except Exception:

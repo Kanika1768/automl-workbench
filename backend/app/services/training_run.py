@@ -34,6 +34,16 @@ from app.services.experiment import (
     has_active_training_run,
     validate_experiment_configuration,
 )
+from app.services.registered_model import (
+    prepare_model_artifact,
+    cleanup_model_artifact,
+    register_trained_model,
+    InvalidModelRegistrationError,
+    ModelRegistrationConflictError,
+    ModelVersionLimitError,
+)
+
+from app.utils.model_storage import ModelStorageError
 
 from app.utils.dataset_loader import (
     load_dataset_dataframe,
@@ -83,6 +93,9 @@ class TrainingRunPersistenceError(RuntimeError):
 
 class InvalidTrainingResultError(ValueError):
     """Raised when training results violate persistence requirements."""
+
+class TrainingArtifactError(RuntimeError):
+    """Raised when a trained model artifact cannot be registered."""
 
 
 # ============================================================
@@ -388,11 +401,24 @@ def complete_training_run(
     db: Session,
     context: TrainingExecutionContext,
     result: TrainingResult,
+    settings: Settings,
 ) -> TrainingRunResponse:
-    """Persist a successfully completed training execution."""
+    """Persist a successful training run and register its fitted pipeline."""
 
+    artifact = None
     try:
         payload = serialize_training_result(result)
+
+        try:
+            artifact = prepare_model_artifact(
+                pipeline=result.fitted_pipeline,
+                settings=settings,
+            )
+
+        except (ModelStorageError, OSError, MemoryError) as exc:
+            raise TrainingArtifactError(
+                "The trained model artifact could not be saved."
+            ) from exc
 
         run = get_owned_training_run(
             db=db,
@@ -456,9 +482,34 @@ def complete_training_run(
         response = TrainingRunResponse.model_validate(run)
 
         db.flush()
+        try:
+            register_trained_model(
+                db=db,
+                user_id=context.user_id,
+                experiment_id=context.experiment_id,
+                run=run,
+                pipeline=result.fitted_pipeline,
+                artifact=artifact,
+            )
+
+        except (
+            InvalidModelRegistrationError,
+            ModelRegistrationConflictError,
+            ModelVersionLimitError,
+            ModelStorageError,
+        ) as exc:
+            raise TrainingArtifactError(
+                "The trained model could not be registered."
+            ) from exc
 
     except ValidationError as exc:
         db.rollback()
+
+        if artifact is not None:
+            cleanup_model_artifact(
+                artifact_filename=artifact.artifact_filename,
+                settings=settings,
+            )
 
         raise InvalidTrainingResultError(
             "Training results failed consistency validation."
@@ -466,20 +517,36 @@ def complete_training_run(
 
     except Exception:
         db.rollback()
+
+        if artifact is not None:
+            cleanup_model_artifact(
+                artifact_filename=artifact.artifact_filename,
+                settings=settings,
+            )
+
         raise
+
+    # The training run, model version and registry metadata
+    # must be committed together.
 
     try:
         db.commit()
 
-    except Exception:
+    except Exception as exc:
         db.rollback()
+
+        logger.warning(
+            "Training result commit failed for run %s (%s). "
+            "Model artifact retained.",
+            context.run_id,
+            type(exc).__name__,
+        )
 
         raise TrainingRunPersistenceError(
             "Training result commit failed."
         ) from None
 
     return response
-
 
 # ============================================================
 # Failed training completion
@@ -694,7 +761,33 @@ def execute_training_run(
             db=db,
             context=context,
             result=result,
+            settings=settings,
         )
+
+    except TrainingArtifactError as artifact_error:
+        logger.warning(
+            "Model artifact persistence failed for run %s.",
+            context.run_id,
+        )
+
+        try:
+            return fail_training_run(
+                db=db,
+                context=context,
+                error_message=str(artifact_error),
+            )
+
+        except Exception as exc:
+            logger.error(
+                "Could not persist artifact failure "
+                "for training run %s (%s).",
+                context.run_id,
+                type(exc).__name__,
+            )
+
+            raise TrainingRunPersistenceError(
+                "Training failure could not be recorded."
+            ) from exc
 
     except InvalidTrainingResultError:
 

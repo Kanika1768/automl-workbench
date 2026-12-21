@@ -19,6 +19,11 @@ from app.models import (
     Dataset,
     Experiment,
     TrainingRun,
+    RegisteredModel,
+
+)
+from app.services.registered_model import (
+    delete_registered_model,
 )
 
 from app.schemas.experiment import (
@@ -117,11 +122,13 @@ def make_configuration(
 # ============================================================
 
 
+
 @pytest.fixture
 def dataset_settings(tmp_path):
     return get_settings().model_copy(
         update={
-            "dataset_storage_dir": tmp_path,
+            "dataset_storage_dir": tmp_path / "datasets",
+            "model_storage_dir": tmp_path / "models",
             "max_dataset_size_mb": 1,
             "max_dataset_rows": 1000,
             "max_dataset_columns": 20,
@@ -129,6 +136,7 @@ def dataset_settings(tmp_path):
             "max_preview_rows": 10,
         }
     )
+
 
 
 @pytest.fixture
@@ -1534,16 +1542,32 @@ def test_delete_experiment_with_active_run_rejected(
     assert stored_run.status == "running"
 
 
+
 def test_delete_experiment_cascades_completed_training_runs(
     client,
     owner,
     experiment,
     successful_run,
     db_session,
+    dataset_settings,
 ):
-
     experiment_id = UUID(experiment["id"])
     run_id = UUID(successful_run["id"])
+
+    model = db_session.scalar(
+        select(RegisteredModel).where(
+            RegisteredModel.training_run_id == run_id
+        )
+    )
+
+    assert model is not None
+
+    delete_registered_model(
+        db=db_session,
+        user_id=owner["id"],
+        model_id=model.id,
+        settings=dataset_settings,
+    )
 
     response = client.delete(
         f"{EXPERIMENT_PREFIX}/{experiment_id}",
@@ -1571,6 +1595,69 @@ def test_delete_experiment_cascades_completed_training_runs(
         404,
         "Experiment not found.",
     )
+
+def test_delete_experiment_with_registered_model_rejected(
+    client,
+    owner,
+    experiment,
+    successful_run,
+    db_session,
+    dataset_settings,
+):
+    experiment_id = UUID(experiment["id"])
+    run_id = UUID(successful_run["id"])
+
+    model = db_session.scalar(
+        select(RegisteredModel).where(
+            RegisteredModel.training_run_id == run_id
+        )
+    )
+
+    assert model is not None
+
+    model_id = model.id
+
+    artifact_path = (
+        dataset_settings.model_storage_path
+        / model.artifact_filename
+    )
+
+    assert artifact_path.is_file()
+
+    response = client.delete(
+        f"{EXPERIMENT_PREFIX}/{experiment_id}",
+        headers=owner["headers"],
+    )
+
+    assert_error_response(
+        response,
+        409,
+        "Cannot delete an experiment containing registered models. "
+        "Delete the registered models first.",
+    )
+
+    db_session.expire_all()
+
+    assert db_session.get(
+        Experiment,
+        experiment_id,
+    ) is not None
+
+    stored_run = db_session.get(
+        TrainingRun,
+        run_id,
+    )
+
+    assert stored_run is not None
+    assert stored_run.status == "succeeded"
+
+    assert db_session.get(
+        RegisteredModel,
+        model_id,
+    ) is not None
+
+    assert artifact_path.is_file()
+
 
 
 def test_dataset_deletion_blocked_until_experiment_removed(

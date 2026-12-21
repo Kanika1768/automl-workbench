@@ -45,6 +45,7 @@ from app.services.experiment import (
     ExperimentNotFoundError,
     InvalidExperimentConfigurationError,
     ExperimentHasActiveRunError,
+    ExperimentHasRegisteredModelsError,
 )
 
 from app.services.training_run import (
@@ -310,12 +311,13 @@ def update_experiment(
     },
     summary="Delete an experiment",
 )
+
 def delete_experiment(
     experiment_id: UUID,
     db: DatabaseSession,
     current_user: CurrentUser,
 ) -> Response:
-    """Delete an experiment without an active training run."""
+    """Delete an experiment without active runs or registered models."""
 
     try:
         experiment_service.delete_experiment(
@@ -327,7 +329,10 @@ def delete_experiment(
     except ExperimentNotFoundError:
         raise experiment_not_found() from None
 
-    except ExperimentHasActiveRunError as exc:
+    except (
+        ExperimentHasActiveRunError,
+        ExperimentHasRegisteredModelsError,
+    ) as exc:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail=str(exc),
@@ -343,6 +348,7 @@ def delete_experiment(
     prevent_caching(response)
 
     return response
+
 
 # ============================================================
 # Training execution and history endpoints

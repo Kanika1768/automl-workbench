@@ -7,10 +7,12 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     String,
     Text,
     Uuid,
     func,
+    text,
 )
 
 from sqlalchemy.dialects.postgresql import JSONB
@@ -36,6 +38,10 @@ class Experiment(Base):
         CheckConstraint(
             "jsonb_typeof(configuration) = 'object'",
             name="ck_experiments_configuration_object",
+        ),
+        CheckConstraint(
+            "last_model_version >= 0",
+            name="ck_experiments_nonnegative_model_version",
         ),
         Index(
             "ix_experiments_dataset_id_created_at",
@@ -72,6 +78,12 @@ class Experiment(Base):
     configuration: Mapped[dict] = mapped_column(
         JSONB,
         nullable=False,
+    )
+    last_model_version: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default=text("0"),
     )
 
     created_at: Mapped[datetime] = mapped_column(

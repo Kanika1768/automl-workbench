@@ -18,10 +18,13 @@ from app.models import (
     Dataset,
     Experiment,
     TrainingRun,
+    RegisteredModel,
 )
-
 from app.schemas.experiment import (
     ExperimentCreateRequest,
+)
+from app.utils.model_storage import (
+    verify_model_artifact,
 )
 
 from app.schemas.training import ExperimentConfig
@@ -43,6 +46,9 @@ from app.services.training_run import (
     get_training_run,
     TrainingRunConflictError,
     TrainingRunPersistenceError,
+)
+from app.services.registered_model import (
+    allocate_model_version,
 )
 
 
@@ -86,7 +92,8 @@ def configure_transaction(db):
 def committed_workspace(test_engine, tmp_path):
     settings = get_settings().model_copy(
         update={
-            "dataset_storage_dir": tmp_path,
+            "dataset_storage_dir": tmp_path / "datasets",
+            "model_storage_dir": tmp_path / "models",
         }
     )
 
@@ -174,7 +181,13 @@ def committed_workspace(test_engine, tmp_path):
                     owned_datasets
                 )
             )
-
+            db.execute(
+                delete(RegisteredModel).where(
+                    RegisteredModel.experiment_id.in_(
+                        owned_experiments
+                    )
+                )
+            )
             db.execute(
                 delete(TrainingRun).where(
                     TrainingRun.experiment_id.in_(
@@ -631,3 +644,175 @@ def test_training_finalization_commit_failure(
             assert stored.evaluation_result is None
             assert stored.training_metadata is None
             assert stored.completed_at is None
+
+        models = verification_db.scalars(
+            select(RegisteredModel).where(
+                RegisteredModel.experiment_id
+                == experiment_id
+            )
+        ).all()
+
+        stored_experiment = verification_db.get(
+            Experiment,
+            experiment_id,
+        )
+
+        assert stored_experiment is not None
+
+        artifact_files = list(
+            settings.model_storage_path.glob("*.joblib")
+        )
+
+        # Preserve the artifact when the commit outcome
+        # cannot be confirmed.
+        assert len(artifact_files) == 1
+
+        assert artifact_files[0].stat().st_size > 0
+
+        if commit_applied:
+            assert len(models) == 1
+
+            model = models[0]
+
+            assert model.training_run_id == stored.id
+
+            assert model.version == 1
+
+            assert stored_experiment.last_model_version == 1
+
+            assert artifact_files[0].name == (
+                model.artifact_filename
+            )
+
+            assert artifact_files[0].stat().st_size == (
+                model.artifact_size_bytes
+            )
+
+            verify_model_artifact(
+                artifact_filename=model.artifact_filename,
+                artifact_size_bytes=model.artifact_size_bytes,
+                artifact_checksum=model.artifact_checksum,
+                settings=settings,
+            )
+
+        else:
+            assert models == []
+
+            assert stored_experiment.last_model_version == 0
+
+
+# ============================================================
+# Concurrent model version allocation
+# ============================================================
+
+
+def test_concurrent_model_version_allocation(
+    test_engine,
+    committed_workspace,
+):
+    user_id = committed_workspace["user_id"]
+
+    experiment_id = (
+        committed_workspace["experiment_ids"][0]
+    )
+
+    barrier = Barrier(2, timeout=15)
+
+    def worker():
+        with make_session(test_engine) as db:
+            configure_transaction(db)
+
+            barrier.wait()
+
+            version = allocate_model_version(
+                db=db,
+                user_id=user_id,
+                experiment_id=experiment_id,
+            )
+
+            db.commit()
+
+            return version
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first = executor.submit(worker)
+        second = executor.submit(worker)
+
+        versions = [
+            first.result(timeout=30),
+            second.result(timeout=30),
+        ]
+
+    assert sorted(versions) == [1, 2]
+
+    assert len(set(versions)) == 2
+
+    with make_session(test_engine) as db:
+        experiment = db.get(
+            Experiment,
+            experiment_id,
+        )
+
+        assert experiment is not None
+
+        assert experiment.last_model_version == 2
+
+def test_concurrent_version_allocation_across_experiments(
+    test_engine,
+    committed_workspace,
+):
+    user_id = committed_workspace["user_id"]
+
+    experiment_ids = (
+        committed_workspace["experiment_ids"]
+    )
+
+    barrier = Barrier(2, timeout=15)
+
+    def worker(experiment_id):
+        with make_session(test_engine) as db:
+            configure_transaction(db)
+
+            barrier.wait()
+
+            version = allocate_model_version(
+                db=db,
+                user_id=user_id,
+                experiment_id=experiment_id,
+            )
+
+            db.commit()
+
+            return experiment_id, version
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        first = executor.submit(
+            worker,
+            experiment_ids[0],
+        )
+
+        second = executor.submit(
+            worker,
+            experiment_ids[1],
+        )
+
+        results = [
+            first.result(timeout=30),
+            second.result(timeout=30),
+        ]
+
+    assert dict(results) == {
+        experiment_ids[0]: 1,
+        experiment_ids[1]: 1,
+    }
+
+    with make_session(test_engine) as db:
+        for experiment_id in experiment_ids:
+            experiment = db.get(
+                Experiment,
+                experiment_id,
+            )
+
+            assert experiment is not None
+
+            assert experiment.last_model_version == 1
