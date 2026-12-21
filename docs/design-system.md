@@ -14,8 +14,9 @@ Forest & Ivory
 | Surface | #FFFFFF | Cards and tables |
 | Accent | #B9CE8A | Highlights and charts |
 | Text Primary | #19372F | Headings and body text |
-| Text Secondary | #697970 | Secondary text |
-| Border | #D8DED2 | Dividers and borders |
+| Text Secondary | #5F7066 | Secondary text with improved contrast |
+| Border | #D8DED2 | Decorative borders and dividers |
+| Control Border | #78877B | Interactive form and button boundaries |
 
 ## Typography
 

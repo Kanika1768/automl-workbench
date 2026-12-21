@@ -13,11 +13,10 @@
 
   /* Text colors */
   --color-text-primary: #19372F;
-  --color-text-secondary: #697970;
-
-  /* Borders */
-  --color-border: #D8DED2;
-
+--color-text-secondary: #5F7066;
+/* Borders */
+--color-border: #D8DED2;
+--color-control-border: #78877B;
   /* Semantic colors */
   --color-success: #166534;
   --color-success-soft: #DCFCE7;
