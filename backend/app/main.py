@@ -34,6 +34,9 @@ from app.routers.registered_models import (
 from app.routers.predictions import (
     router as predictions_router
 )
+from app.routers.dashboard import (
+    router as dashboard_router
+)
 
 settings = get_settings()
 
@@ -57,11 +60,14 @@ app.add_exception_handler(
 
 app.include_router(auth_router)
 app.include_router(browser_auth_router)
+
 app.include_router(dataset_router)
 app.include_router(analysis_router)
 app.include_router(experiments_router)
 app.include_router(registered_models_router)
 app.include_router(predictions_router)
+app.include_router(dashboard_router)
+
 @app.get(
     "/",
     response_model=RootResponse,

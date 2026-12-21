@@ -214,7 +214,7 @@ export async function restoreSession() {
 
       refreshBlocked = true
 
-      
+
     }
 
     if (getApiErrorStatus(error) === 401) {

@@ -21,6 +21,18 @@ import { MemoryRouter } from 'react-router-dom'
 import { AppRoutes } from './AppRoutes'
 import { AuthContext } from '../context/AuthContext'
 
+vi.mock('../hooks/useDashboard', () => ({
+  useDashboard: () => ({
+    data: null,
+    status: 'loading',
+    error: null,
+    reload: vi.fn(),
+    isLoading: true,
+    isSuccess: false,
+    isError: false,
+  }),
+}))
+
 const dialogPrototype = HTMLDialogElement.prototype
 
 const originalShowModal = Object.getOwnPropertyDescriptor(
@@ -301,7 +313,7 @@ it('renders the shared workspace layout', () => {
 
     await user.click(
       screen.getByRole('link', {
-        name: 'Explore datasets',
+        name: 'Manage datasets',
       }),
     )
 

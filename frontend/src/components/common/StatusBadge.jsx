@@ -2,6 +2,10 @@
 import { Badge } from '../ui/Badge'
 
 const statuses = {
+  not_started: {
+  label: 'Not started',
+  variant: 'neutral',
+},
   pending: {
     label: 'Pending',
     variant: 'neutral',
