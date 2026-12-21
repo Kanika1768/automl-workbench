@@ -1,0 +1,80 @@
+
+@import "@fontsource-variable/plus-jakarta-sans";
+@import "@fontsource-variable/jetbrains-mono";
+@import "tailwindcss";
+
+@theme {
+  /* Brand colors */
+  --color-primary: #214E41;
+  --color-primary-hover: #193D33;
+  --color-background: #F5F5ED;
+  --color-surface: #FFFFFF;
+  --color-accent: #B9CE8A;
+
+  /* Text colors */
+  --color-text-primary: #19372F;
+  --color-text-secondary: #697970;
+
+  /* Borders */
+  --color-border: #D8DED2;
+
+  /* Semantic colors */
+  --color-success: #166534;
+  --color-success-soft: #DCFCE7;
+
+  --color-warning: #92400E;
+  --color-warning-soft: #FEF3C7;
+
+  --color-danger: #B91C1C;
+  --color-danger-soft: #FEE2E2;
+
+  --color-info: #1E40AF;
+  --color-info-soft: #DBEAFE;
+
+  /* Typography */
+  --font-sans: "Plus Jakarta Sans Variable", sans-serif;
+  --font-mono: "JetBrains Mono Variable", monospace;
+}
+
+@layer base {
+  :root {
+    font-family: var(--font-sans);
+    color: var(--color-text-primary);
+    background-color: var(--color-background);
+
+    font-synthesis: none;
+    text-rendering: optimizeLegibility;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+
+    color-scheme: light;
+  }
+
+  body {
+    margin: 0;
+    min-width: 320px;
+    min-height: 100vh;
+  }
+
+  #root {
+    min-height: 100vh;
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 3px;
+  }
+
+  ::selection {
+    background-color: var(--color-accent);
+    color: var(--color-text-primary);
+  }
+}
