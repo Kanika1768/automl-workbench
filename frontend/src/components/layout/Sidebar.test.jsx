@@ -1,17 +1,34 @@
 
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { render, screen, within } from '@testing-library/react'
 import { MemoryRouter } from 'react-router-dom'
 
 import { Sidebar } from './Sidebar'
+import { AuthContext } from '../../context/AuthContext'
+
 
 function renderSidebar(collapsed = false) {
+  const auth = {
+    user: {
+      id: 'test-user-id',
+      full_name: 'Test User',
+      email: 'test@example.com',
+      is_active: true,
+    },
+    status: 'authenticated',
+    isAuthenticated: true,
+    logout: vi.fn().mockResolvedValue(undefined),
+  }
+
   return render(
-    <MemoryRouter>
-      <Sidebar collapsed={collapsed} />
-    </MemoryRouter>,
+    <AuthContext.Provider value={auth}>
+      <MemoryRouter>
+        <Sidebar collapsed={collapsed} />
+      </MemoryRouter>
+    </AuthContext.Provider>,
   )
 }
+
 
 describe('Sidebar', () => {
   it('renders an accessible sidebar landmark', () => {
@@ -48,23 +65,42 @@ describe('Sidebar', () => {
     ).toHaveClass('hidden', 'lg:flex')
   })
 
-  it('displays workspace information when expanded', () => {
+  it('displays authenticated user information when expanded', () => {
     renderSidebar()
 
-    expect(screen.getByText('My workspace')).toBeInTheDocument()
-    expect(screen.getByText('Personal workspace')).toBeInTheDocument()
+    expect(
+      screen.getByText('Test User'),
+    ).toBeVisible()
+
+    expect(
+      screen.getByText('test@example.com'),
+    ).toBeVisible()
+
+    expect(
+      screen.getByText('TU'),
+    ).toBeInTheDocument()
   })
 
-  it('hides workspace text when collapsed', () => {
+  it('hides expanded profile details when collapsed', () => {
     renderSidebar(true)
 
     expect(
-      screen.queryByText('My workspace'),
+      screen.queryByText('test@example.com'),
     ).not.toBeInTheDocument()
 
     expect(
-      screen.queryByText('Personal workspace'),
-    ).not.toBeInTheDocument()
+      screen.getByText('Test User'),
+    ).toHaveClass('sr-only')
+
+    expect(
+      screen.getByText('TU'),
+    ).toBeInTheDocument()
+
+    expect(
+      screen.getByRole('button', {
+        name: 'Sign out',
+      }),
+    ).toBeInTheDocument()
   })
 
   it('preserves all navigation links when collapsed', () => {

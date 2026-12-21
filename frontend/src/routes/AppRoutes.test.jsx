@@ -19,6 +19,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 
 import { AppRoutes } from './AppRoutes'
+import { AuthContext } from '../context/AuthContext'
 
 const dialogPrototype = HTMLDialogElement.prototype
 
@@ -91,13 +92,41 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
-function renderApplication(path = '/') {
+
+function renderApplication(
+  path = '/',
+  authOverrides = {},
+) {
+  const auth = {
+    user: {
+      id: 'test-user-id',
+      full_name: 'Test User',
+      email: 'test@example.com',
+      is_active: true,
+    },
+
+    status: 'authenticated',
+    error: null,
+    isAuthenticated: true,
+    isInitializing: false,
+
+    login: vi.fn(),
+    register: vi.fn(),
+    logout: vi.fn().mockResolvedValue(undefined),
+    clearError: vi.fn(),
+
+    ...authOverrides,
+  }
+
   return render(
-    <MemoryRouter initialEntries={[path]}>
-      <AppRoutes />
-    </MemoryRouter>,
+    <AuthContext.Provider value={auth}>
+      <MemoryRouter initialEntries={[path]}>
+        <AppRoutes />
+      </MemoryRouter>
+    </AuthContext.Provider>,
   )
 }
+
 
 function getDesktopSidebar() {
   return screen.getByRole('complementary', {
@@ -141,7 +170,7 @@ describe('Application routing', () => {
     ).toBeInTheDocument()
   })
 
- 
+
 it('renders the shared workspace layout', () => {
   renderApplication()
 
@@ -491,5 +520,392 @@ describe('Workspace layout interactions', () => {
     expect(
       mediaQuery.removeEventListener,
     ).toHaveBeenCalledWith('change', listener)
+  })
+})
+
+
+describe('Authentication routing', () => {
+  it.each([
+    '/',
+    '/datasets',
+    '/experiments',
+    '/models',
+    '/predictions',
+  ])('protects the workspace route %s', (path) => {
+    renderApplication(path, {
+      user: null,
+      status: 'unauthenticated',
+      isAuthenticated: false,
+    })
+
+    expect(
+      screen.getByRole('heading', {
+        name: 'Welcome back',
+      }),
+    ).toBeInTheDocument()
+
+    expect(
+      screen.queryByRole('complementary', {
+        name: 'Desktop workspace sidebar',
+      }),
+    ).not.toBeInTheDocument()
+  })
+
+
+  it.each([
+    '/login',
+    '/register',
+  ])('redirects authenticated users from %s', (path) => {
+    renderApplication(path)
+
+    expect(
+      screen.getByRole('heading', {
+        name: 'Overview',
+        level: 1,
+      }),
+    ).toBeInTheDocument()
+  })
+
+
+  it('renders the registration page for unauthenticated users', () => {
+    renderApplication('/register', {
+      user: null,
+      status: 'unauthenticated',
+      isAuthenticated: false,
+    })
+
+    expect(
+      screen.getByRole('heading', {
+        name: 'Create your account',
+      }),
+    ).toBeInTheDocument()
+  })
+})
+
+
+describe('Authenticated workspace profile', () => {
+  it('displays the authenticated user details', () => {
+    renderApplication()
+
+    const sidebar = within(getDesktopSidebar())
+
+    expect(
+      sidebar.getByText('Test User'),
+    ).toBeInTheDocument()
+
+    expect(
+      sidebar.getByText('test@example.com'),
+    ).toBeInTheDocument()
+
+    expect(
+      sidebar.getByText('TU'),
+    ).toBeInTheDocument()
+  })
+
+
+  it('calls logout from the desktop sidebar', async () => {
+    const user = userEvent.setup()
+
+    const logout = vi.fn().mockResolvedValue(undefined)
+
+    renderApplication('/', { logout })
+
+    await user.click(
+      within(getDesktopSidebar()).getByRole(
+        'button',
+        { name: 'Sign out' },
+      ),
+    )
+
+    expect(logout).toHaveBeenCalledTimes(1)
+  })
+
+
+  it('retains accessible logout in collapsed mode', async () => {
+    const user = userEvent.setup()
+
+    renderApplication()
+
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Collapse sidebar',
+      }),
+    )
+
+    const sidebar = within(getDesktopSidebar())
+
+    expect(
+      sidebar.getByRole('button', {
+        name: 'Sign out',
+      }),
+    ).toBeInTheDocument()
+
+    expect(
+      sidebar.queryByText('test@example.com'),
+    ).not.toBeInTheDocument()
+  })
+
+
+  it('displays the authenticated profile in mobile navigation', async () => {
+    const user = userEvent.setup()
+
+    renderApplication()
+
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Open navigation',
+      }),
+    )
+
+    const drawer = within(screen.getByRole('dialog'))
+
+    expect(
+      drawer.getByText('Test User'),
+    ).toBeInTheDocument()
+
+    expect(
+      drawer.getByText('test@example.com'),
+    ).toBeInTheDocument()
+
+    expect(
+      drawer.getByRole('button', {
+        name: 'Sign out',
+      }),
+    ).toBeInTheDocument()
+  })
+
+
+  it('calls logout from mobile navigation', async () => {
+    const user = userEvent.setup()
+
+    const logout = vi.fn().mockResolvedValue(undefined)
+
+    renderApplication('/', { logout })
+
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Open navigation',
+      }),
+    )
+
+    await user.click(
+      within(screen.getByRole('dialog')).getByRole(
+        'button',
+        { name: 'Sign out' },
+      ),
+    )
+
+    expect(logout).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('Authentication return-path safety', () => {
+  it.each([
+    '/LOGIN',
+    '/Register',
+    '/login/',
+    '/REGISTER/',
+    '//external.example.com',
+    'https://external.example.com',
+  ])('rejects unsafe return path %s', (from) => {
+    renderApplication({
+      pathname: '/login',
+      state: { from },
+    })
+
+    expect(
+      screen.getByRole('heading', {
+        name: 'Overview',
+        level: 1,
+      }),
+    ).toBeInTheDocument()
+  })
+
+
+  it('preserves a valid workspace return path', () => {
+    renderApplication({
+      pathname: '/login',
+      state: {
+        from: '/datasets',
+      },
+    })
+
+    expect(
+      screen.getByRole('heading', {
+        name: 'Datasets',
+        level: 1,
+      }),
+    ).toBeInTheDocument()
+  })
+})
+
+describe('Authentication form submission', () => {
+  const unauthenticated = {
+    user: null,
+    status: 'unauthenticated',
+    isAuthenticated: false,
+  }
+
+
+  it('submits valid login credentials', async () => {
+    const user = userEvent.setup()
+
+    const login = vi.fn().mockResolvedValue(undefined)
+
+    renderApplication('/login', {
+      ...unauthenticated,
+      login,
+    })
+
+    await user.type(
+      screen.getByLabelText(/email address/i),
+      'test@example.com',
+    )
+
+    await user.type(
+      screen.getByLabelText(/^password/i, {
+        selector: 'input',
+      }),
+      'ExamplePassword123!',
+    )
+
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Sign in',
+      }),
+    )
+
+    expect(login).toHaveBeenCalledTimes(1)
+
+    expect(login).toHaveBeenCalledWith({
+      email: 'test@example.com',
+      password: 'ExamplePassword123!',
+    })
+  })
+
+
+  async function fillRegistrationForm(
+    user,
+    password,
+    confirmPassword,
+  ) {
+    await user.type(
+      screen.getByLabelText(/full name/i),
+      'Test User',
+    )
+
+    await user.type(
+      screen.getByLabelText(/email address/i),
+      'test@example.com',
+    )
+
+    await user.type(
+      screen.getByLabelText(/^password/i, {
+        selector: 'input',
+      }),
+      password,
+    )
+
+    await user.type(
+      screen.getByLabelText(/confirm password/i, {
+        selector: 'input',
+      }),
+      confirmPassword,
+    )
+  }
+
+
+  it('rejects mismatched registration passwords', async () => {
+    const user = userEvent.setup()
+
+    const register = vi.fn()
+
+    renderApplication('/register', {
+      ...unauthenticated,
+      register,
+    })
+
+    await fillRegistrationForm(
+      user,
+      'ExamplePassword123!',
+      'DifferentPassword123!',
+    )
+
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Create account',
+      }),
+    )
+
+    expect(
+      screen.getByText('Passwords do not match.')
+    ).toBeInTheDocument()
+
+    expect(register).not.toHaveBeenCalled()
+  })
+
+
+  it('rejects short registration passwords', async () => {
+    const user = userEvent.setup()
+
+    const register = vi.fn()
+
+    renderApplication('/register', {
+      ...unauthenticated,
+      register,
+    })
+
+    await fillRegistrationForm(
+      user,
+      'Short123!',
+      'Short123!',
+    )
+
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Create account',
+      }),
+    )
+
+    expect(register).not.toHaveBeenCalled()
+  })
+
+
+  it('submits valid registration details', async () => {
+    const user = userEvent.setup()
+
+    const register = vi.fn()
+      .mockResolvedValue(undefined)
+
+    renderApplication('/register', {
+      ...unauthenticated,
+      register,
+    })
+
+    await fillRegistrationForm(
+      user,
+      'ExamplePassword123!',
+      'ExamplePassword123!',
+    )
+
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Create account',
+      }),
+    )
+
+    expect(register).toHaveBeenCalledTimes(1)
+
+    expect(register).toHaveBeenCalledWith({
+      fullName: 'Test User',
+      email: 'test@example.com',
+      password: 'ExamplePassword123!',
+    })
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Welcome back',
+      }),
+    ).toBeInTheDocument()
   })
 })

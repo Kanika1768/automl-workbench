@@ -1,8 +1,10 @@
 
-import { UserRound } from 'lucide-react'
 import { Brand } from './Brand'
 import { SidebarNav } from './SidebarNav'
+import { WorkspaceProfile } from './WorkspaceProfile'
+
 import { cn } from '../../lib/cn'
+
 
 export function Sidebar({
   collapsed = false,
@@ -30,33 +32,8 @@ export function Sidebar({
         <SidebarNav collapsed={collapsed} />
       </div>
 
-      <div className="border-t border-border p-4">
-        <div
-          className={cn(
-            'flex items-center gap-3',
-            collapsed && 'justify-center',
-          )}
-        >
-          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary">
-            <UserRound
-              aria-hidden="true"
-              className="h-5 w-5"
-            />
-          </div>
+      <WorkspaceProfile collapsed={collapsed} />
 
-          {!collapsed && (
-            <div className="min-w-0">
-              <p className="truncate text-sm font-semibold text-text-primary">
-                My workspace
-              </p>
-
-              <p className="text-xs text-text-secondary">
-                Personal workspace
-              </p>
-            </div>
-          )}
-        </div>
-      </div>
     </aside>
   )
 }

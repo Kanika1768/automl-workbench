@@ -131,3 +131,19 @@ class TokenResponse(BaseModel):
         gt=0,
         description="Access token lifetime in seconds"
     )
+
+# Browser authentication response
+
+class BrowserTokenResponse(BaseModel):
+
+    access_token: str = Field(
+        min_length=1,
+        repr=False
+    )
+
+    token_type: Literal["bearer"] = "bearer"
+
+    expires_in: int = Field(
+        gt=0,
+        description="Access token lifetime in seconds"
+    )

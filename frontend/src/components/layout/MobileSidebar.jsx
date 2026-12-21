@@ -1,8 +1,11 @@
 
 import { useEffect, useRef } from 'react'
 import { X } from 'lucide-react'
+
 import { Brand } from './Brand'
 import { SidebarNav } from './SidebarNav'
+import { WorkspaceProfile } from './WorkspaceProfile'
+
 
 export function MobileSidebar({
   open,
@@ -59,15 +62,8 @@ export function MobileSidebar({
           <SidebarNav onNavigate={onClose} />
         </div>
 
-        <div className="border-t border-border p-4">
-          <p className="text-sm font-semibold text-text-primary">
-            My workspace
-          </p>
+        <WorkspaceProfile />
 
-          <p className="mt-1 text-xs text-text-secondary">
-            Personal workspace
-          </p>
-        </div>
       </div>
     </dialog>
   )

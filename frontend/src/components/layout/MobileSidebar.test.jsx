@@ -19,6 +19,7 @@ import userEvent from '@testing-library/user-event'
 import { MemoryRouter } from 'react-router-dom'
 
 import { MobileSidebar } from './MobileSidebar'
+import { AuthContext } from '../../context/AuthContext'
 
 
 const dialogPrototype = HTMLDialogElement.prototype
@@ -32,6 +33,7 @@ const originalClose = Object.getOwnPropertyDescriptor(
   dialogPrototype,
   'close',
 )
+
 
 beforeEach(() => {
   Object.defineProperty(dialogPrototype, 'showModal', {
@@ -50,6 +52,7 @@ beforeEach(() => {
     }),
   })
 })
+
 
 afterEach(() => {
   if (originalShowModal) {
@@ -75,19 +78,44 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+
 function renderSidebar({
   open = true,
   onClose = vi.fn(),
 } = {}) {
+  const auth = {
+    user: {
+      id: 'test-user-id',
+      full_name: 'Test User',
+      email: 'test@example.com',
+      is_active: true,
+    },
+    status: 'authenticated',
+    isAuthenticated: true,
+    logout: vi.fn().mockResolvedValue(undefined),
+  }
+
+  function TestWrapper({ children }) {
+    return (
+      <AuthContext.Provider value={auth}>
+        <MemoryRouter>
+          {children}
+        </MemoryRouter>
+      </AuthContext.Provider>
+    )
+  }
+
   return render(
-    <MemoryRouter>
-      <MobileSidebar
-        open={open}
-        onClose={onClose}
-      />
-    </MemoryRouter>,
+    <MobileSidebar
+      open={open}
+      onClose={onClose}
+    />,
+    {
+      wrapper: TestWrapper,
+    },
   )
 }
+
 
 describe('MobileSidebar', () => {
   it('remains closed when open is false', () => {
@@ -114,12 +142,10 @@ describe('MobileSidebar', () => {
     const { rerender } = renderSidebar({ onClose })
 
     rerender(
-      <MemoryRouter>
-        <MobileSidebar
-          open={false}
-          onClose={onClose}
-        />
-      </MemoryRouter>,
+      <MobileSidebar
+        open={false}
+        onClose={onClose}
+      />,
     )
 
     expect(
@@ -202,7 +228,9 @@ describe('MobileSidebar', () => {
 
     renderSidebar({ onClose })
 
-    fireEvent.click(screen.getByText('Personal workspace'))
+    fireEvent.click(
+      screen.getByText('test@example.com'),
+    )
 
     expect(onClose).not.toHaveBeenCalled()
   })

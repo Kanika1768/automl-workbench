@@ -1,11 +1,11 @@
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy import URL
-
 
 BASE_DIR = Path(__file__).resolve().parents[2]
 
@@ -64,7 +64,21 @@ class Settings(BaseSettings):
         ge=1,
         le=30
     )
+    # Browser authentication configuration
 
+    browser_origin: str = Field(
+        default="http://127.0.0.1:5173",
+        min_length=1
+    )
+
+    browser_refresh_cookie_name: Literal[
+        "automl_refresh_token"
+    ] = "automl_refresh_token"
+
+    @property
+    def browser_cookie_secure(self) -> bool:
+
+        return self.environment == "production"
     # Dataset configuration
     dataset_storage_dir: Path = Path("storage/datasets")
 
@@ -111,7 +125,54 @@ class Settings(BaseSettings):
         extra="ignore"
     )
 
+    # Browser configuration validation
+
+    @model_validator(mode="after")
+    def validate_browser_configuration(self) -> "Settings":
+
+        try:
+            origin = urlsplit(self.browser_origin)
+
+            # Accessing port also validates its format and range.
+            port = origin.port
+
+            if (
+                origin.scheme not in {"http", "https"}
+                or not origin.hostname
+                or origin.username is not None
+                or origin.password is not None
+                or origin.path
+                or origin.query
+                or origin.fragment
+                or port == 0
+                or any(
+                    char.isspace()
+                    for char in self.browser_origin
+                )
+                or self.browser_origin
+                != f"{origin.scheme}://{origin.netloc}"
+            ):
+                raise ValueError(
+                    "Browser origin must be a valid HTTP or HTTPS origin."
+                )
+
+        except ValueError:
+            raise ValueError(
+                "Browser origin must be a valid HTTP or HTTPS origin."
+            ) from None
+
+        if (
+            self.environment == "production"
+            and origin.scheme != "https"
+        ):
+            raise ValueError(
+                "Production browser origin must use HTTPS."
+            )
+
+        return self
+
     # Dataset configuration validation
+
     @model_validator(mode="after")
     def validate_dataset_configuration(self) -> "Settings":
 
@@ -121,7 +182,6 @@ class Settings(BaseSettings):
             )
 
         return self
-
     # Dataset storage path
     @property
     def dataset_storage_path(self) -> Path:

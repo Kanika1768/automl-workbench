@@ -20,6 +20,9 @@ from app.core.exception_handlers import (
 from app.routers.auth import (
     router as auth_router
 )
+from app.routers.browser_auth import (
+    router as browser_auth_router
+)
 from app.routers.dataset import (
     router as dataset_router
 )
@@ -53,7 +56,7 @@ app.add_exception_handler(
 # Register application routers
 
 app.include_router(auth_router)
-
+app.include_router(browser_auth_router)
 app.include_router(dataset_router)
 app.include_router(analysis_router)
 app.include_router(experiments_router)
