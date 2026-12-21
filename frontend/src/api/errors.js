@@ -1,6 +1,10 @@
 
 import axios from 'axios'
 
+import {
+  RequestRetryRequiredError,
+} from './requestErrors'
+
 
 const STATUS_MESSAGES = {
   400: 'The request could not be processed.',
@@ -51,10 +55,14 @@ export function isRequestCancelled(error) {
 
 export function getApiErrorMessage(
   error,
-  fallback = 'Something went wrong. Please try again.'
+  fallback = 'Something went wrong. Please try again.',
 ) {
   if (isRequestCancelled(error)) {
     return 'The request was cancelled.'
+  }
+
+  if (error instanceof RequestRetryRequiredError) {
+    return error.message
   }
 
   if (!axios.isAxiosError(error)) {

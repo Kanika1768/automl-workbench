@@ -12,7 +12,9 @@ import {
   getApiErrorMessage,
   isRequestCancelled,
 } from './errors'
-
+import {
+  RequestRetryRequiredError,
+} from './requestErrors'
 
 function createHttpError(status, data = {}) {
   return new axios.AxiosError(
@@ -220,5 +222,33 @@ describe('API error messages', () => {
         'Unexpected response.'
       )
     ).toBe('Unexpected response.')
+  })
+})
+
+describe('Session renewal errors', () => {
+  it('preserves the manual resubmission message', () => {
+    const error = new RequestRetryRequiredError()
+
+    expect(
+      getApiErrorMessage(error),
+    ).toBe(
+      'Your session has been renewed. Please submit the request again.',
+    )
+  })
+
+  it('does not assign an HTTP status to session renewal errors', () => {
+    const error = new RequestRetryRequiredError()
+
+    expect(
+      getApiErrorStatus(error),
+    ).toBeNull()
+  })
+
+  it('does not classify session renewal as cancellation', () => {
+    const error = new RequestRetryRequiredError()
+
+    expect(
+      isRequestCancelled(error),
+    ).toBe(false)
   })
 })
