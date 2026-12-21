@@ -37,7 +37,12 @@ from app.utils.model_storage import (
     save_model_artifact,
     verify_model_artifact,
     delete_model_artifact,
+    ModelStorageError,
+    open_verified_model_artifact,
 )
+from contextlib import contextmanager
+from dataclasses import dataclass
+from typing import BinaryIO, Iterator
 
 
 logger = logging.getLogger(__name__)
@@ -796,3 +801,97 @@ def delete_registered_model(
         artifact_filename=artifact_filename,
         settings=settings,
     )
+
+# ============================================================
+# Verified model artifact downloads
+# ============================================================
+
+
+MODEL_DOWNLOAD_CHUNK_SIZE = 1024 * 1024
+
+
+@dataclass(frozen=True)
+class ModelDownloadMetadata:
+    """Metadata required for a verified model download."""
+
+    model_id: UUID
+    artifact_filename: str
+    artifact_size_bytes: int
+    artifact_checksum: str
+    download_filename: str
+
+
+def get_model_download_metadata(
+    db: Session,
+    user_id: UUID,
+    model_id: UUID,
+) -> ModelDownloadMetadata:
+    """Retrieve download metadata for an owned model."""
+
+    model, run = get_owned_registered_model(
+        db=db,
+        user_id=user_id,
+        model_id=model_id,
+    )
+
+    summary = build_model_summary(
+        model=model,
+        run=run,
+    )
+
+    download_filename = (
+        f"{summary.model_name}"
+        f"_v{summary.version}"
+        f"_{summary.id.hex}.joblib"
+    )
+
+    return ModelDownloadMetadata(
+        model_id=model.id,
+        artifact_filename=model.artifact_filename,
+        artifact_size_bytes=model.artifact_size_bytes,
+        artifact_checksum=model.artifact_checksum,
+        download_filename=download_filename,
+    )
+
+@contextmanager
+def open_registered_model_download(
+    metadata: ModelDownloadMetadata,
+    settings: Settings,
+) -> Iterator[BinaryIO]:
+    """Open a registered artifact after integrity verification."""
+
+    try:
+        with open_verified_model_artifact(
+            artifact_filename=metadata.artifact_filename,
+            artifact_size_bytes=metadata.artifact_size_bytes,
+            artifact_checksum=metadata.artifact_checksum,
+            settings=settings,
+        ) as source:
+
+            yield source
+
+    except (ModelStorageError, OSError) as exc:
+        logger.warning(
+            "Registered model download failed for model %s (%s).",
+            metadata.model_id,
+            type(exc).__name__,
+        )
+
+        raise RegisteredModelArtifactUnavailableError(
+            "Registered model artifact is unavailable."
+        ) from None
+
+def iter_model_download_chunks(
+    source: BinaryIO,
+) -> Iterator[bytes]:
+    """Read a verified artifact in bounded binary chunks."""
+
+    while True:
+        chunk = source.read(
+            MODEL_DOWNLOAD_CHUNK_SIZE
+        )
+
+        if not chunk:
+            break
+
+        yield chunk

@@ -25,7 +25,9 @@ from app.routers.dataset import (
 )
 from app.routers.analysis import router as analysis_router
 from app.routers.experiments import router as experiments_router
-
+from app.routers.registered_models import (
+    router as registered_models_router
+)
 
 
 settings = get_settings()
@@ -53,7 +55,7 @@ app.include_router(auth_router)
 app.include_router(dataset_router)
 app.include_router(analysis_router)
 app.include_router(experiments_router)
-
+app.include_router(registered_models_router)
 @app.get(
     "/",
     response_model=RootResponse,
