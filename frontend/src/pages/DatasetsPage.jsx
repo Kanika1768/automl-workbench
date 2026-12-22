@@ -14,7 +14,7 @@ import {
 
 import { Button } from '../components/ui/Button'
 import { Alert } from '../components/ui/Alert'
-
+import { useNavigate } from 'react-router-dom'
 import {
   Card,
   CardHeader,
@@ -49,6 +49,7 @@ import {
 } from '../api/requestErrors'
 
 export function DatasetsPage() {
+  const navigate = useNavigate()
   const {
     datasets,
     total,
@@ -332,6 +333,9 @@ export function DatasetsPage() {
                 datasets={datasets}
                 disabled={deleting}
                 onPreview={setPreviewDataset}
+                onAnalyze={(dataset) =>
+                  navigate(`/datasets/${dataset.id}/analysis`)
+                }
                 onDelete={openDeleteDialog}
               />
 

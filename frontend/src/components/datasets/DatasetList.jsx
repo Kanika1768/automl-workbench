@@ -3,6 +3,7 @@ import {
   Eye,
   FileSpreadsheet,
   Trash2,
+  ChartNoAxesColumn,
 } from 'lucide-react'
 
 import { Button } from '../ui/Button'
@@ -26,6 +27,7 @@ import {
 export function DatasetList({
   datasets,
   onPreview,
+  onAnalyze,
   onDelete,
   disabled = false,
 }) {
@@ -110,6 +112,20 @@ export function DatasetList({
                     className="h-4 w-4"
                   />
                 </Button>
+                <Button
+                variant="ghost"
+                size="sm"
+                disabled={disabled}
+                aria-label={`Analyze ${dataset.name}`}
+                title="Analyze dataset"
+                className="text-primary hover:text-primary"
+                onClick={() => onAnalyze(dataset)}
+                >
+                  <ChartNoAxesColumn
+                  aria-hidden="true"
+                  className="h-4 w-4"
+                  />
+                  </Button>
 
                 <Button
                   variant="ghost"

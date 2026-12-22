@@ -41,7 +41,7 @@ import {
   createDeferred,
   mockNativeDialogs,
 } from '../test/datasetFixtures'
-
+import { MemoryRouter } from 'react-router-dom'
 
 vi.mock('../api/datasets', () => ({
   DEFAULT_DATASET_PAGE_SIZE: 20,
@@ -58,7 +58,11 @@ mockNativeDialogs()
 
 function renderPage() {
   return {
-    ...render(<DatasetsPage />),
+    ...render(
+    <MemoryRouter initialEntries={['/datasets']}>
+      <DatasetsPage />
+      </MemoryRouter>,
+      ),
     user: userEvent.setup(),
   }
 }

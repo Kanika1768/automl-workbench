@@ -1,3 +1,9 @@
+import {
+  lazy,
+  Suspense,
+} from 'react'
+
+import { LoadingState } from '../components/common/LoadingState'
 
 import {
   Routes,
@@ -21,7 +27,13 @@ import {
   PublicOnlyRoute,
 } from './AuthGuards'
 
-
+const DatasetAnalysisPage = lazy(() =>
+  import('../pages/DatasetAnalysisPage').then(
+    (module) => ({
+      default: module.DatasetAnalysisPage,
+    }),
+  ),
+)
 export function AppRoutes() {
   return (
     <Routes>
@@ -53,6 +65,21 @@ export function AppRoutes() {
           <Route
             path="datasets"
             element={<DatasetsPage />}
+          />
+          <Route
+            path="datasets/:datasetId/analysis"
+            element={
+              <Suspense
+                fallback={
+                  <LoadingState
+                    title="Loading analysis workspace..."
+                    description="Preparing statistical analysis tools."
+                  />
+                }
+              >
+                <DatasetAnalysisPage />
+              </Suspense>
+            }
           />
 
           <Route

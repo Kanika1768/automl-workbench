@@ -20,6 +20,31 @@ import { MemoryRouter } from 'react-router-dom'
 
 import { AppRoutes } from './AppRoutes'
 import { AuthContext } from '../context/AuthContext'
+import { getDataset } from '../api/datasets'
+
+import {
+  getDatasetAnalysis,
+} from '../api/analysis'
+
+import {
+  DATASET_ID,
+  makeDataset,
+} from '../test/datasetFixtures'
+
+import {
+  makeAnalysis,
+} from '../test/analysisFixtures'
+
+vi.mock('../api/datasets', async (importOriginal) => ({
+  ...await importOriginal(),
+  getDataset: vi.fn(),
+}))
+
+
+vi.mock('../api/analysis', async (importOriginal) => ({
+  ...await importOriginal(),
+  getDatasetAnalysis: vi.fn(),
+}))
 
 vi.mock('../hooks/useDashboard', () => ({
   useDashboard: () => ({
@@ -917,6 +942,176 @@ describe('Authentication form submission', () => {
     expect(
       await screen.findByRole('heading', {
         name: 'Welcome back',
+      }),
+    ).toBeInTheDocument()
+  })
+})
+describe('Dataset analysis routing', () => {
+  const analysisPath =
+    `/datasets/${DATASET_ID}/analysis`
+
+  beforeEach(() => {
+    getDataset.mockReset()
+    getDatasetAnalysis.mockReset()
+
+    getDataset.mockResolvedValue(
+      makeDataset(),
+    )
+
+    getDatasetAnalysis.mockResolvedValue(
+      makeAnalysis(),
+    )
+  })
+
+  it('renders the analysis workspace for authenticated users', async () => {
+    renderApplication(analysisPath)
+
+    expect(
+      await screen.findByRole('navigation', {
+        name: 'Analysis sections',
+      }),
+    ).toBeInTheDocument()
+
+    expect(
+      screen.getByRole('heading', {
+        name: 'customer_churn',
+        level: 1,
+      }),
+    ).toBeInTheDocument()
+
+    expect(
+      getDataset,
+    ).toHaveBeenCalledWith(
+      DATASET_ID,
+      {
+        signal: expect.any(AbortSignal),
+      },
+    )
+  })
+
+  it('renders analysis inside the protected workspace layout', async () => {
+    renderApplication(analysisPath)
+
+    const main = screen.getByRole('main')
+
+    expect(
+      await within(main).findByRole(
+        'navigation',
+        {
+          name: 'Analysis sections',
+        },
+      ),
+    ).toBeInTheDocument()
+
+    expect(
+      getDesktopSidebar(),
+    ).toBeInTheDocument()
+
+    expect(
+      getBreadcrumb(),
+    ).toBeInTheDocument()
+  })
+
+  it('redirects unauthenticated users to login', () => {
+    renderApplication(analysisPath, {
+      user: null,
+      status: 'unauthenticated',
+      isAuthenticated: false,
+    })
+
+    expect(
+      screen.getByRole('heading', {
+        name: 'Welcome back',
+      }),
+    ).toBeInTheDocument()
+
+    expect(
+      screen.queryByRole('complementary', {
+        name: 'Desktop workspace sidebar',
+      }),
+    ).not.toBeInTheDocument()
+
+    expect(
+      getDataset,
+    ).not.toHaveBeenCalled()
+
+    expect(
+      getDatasetAnalysis,
+    ).not.toHaveBeenCalled()
+  })
+
+  it('does not request dataset data during authentication initialization', () => {
+    renderApplication(analysisPath, {
+      user: null,
+      status: 'initializing',
+      isAuthenticated: false,
+      isInitializing: true,
+    })
+
+    expect(
+      screen.queryByRole('navigation', {
+        name: 'Analysis sections',
+      }),
+    ).not.toBeInTheDocument()
+
+    expect(
+      screen.queryByRole('complementary', {
+        name: 'Desktop workspace sidebar',
+      }),
+    ).not.toBeInTheDocument()
+
+    expect(
+      getDataset,
+    ).not.toHaveBeenCalled()
+
+    expect(
+      getDatasetAnalysis,
+    ).not.toHaveBeenCalled()
+  })
+
+  it('handles invalid dataset identifiers inside the workspace', async () => {
+    renderApplication(
+      '/datasets/invalid-id/analysis',
+    )
+
+    expect(
+      await screen.findByText(
+        'Invalid dataset ID',
+      ),
+    ).toBeInTheDocument()
+
+    expect(
+      getDesktopSidebar(),
+    ).toBeInTheDocument()
+
+    expect(
+      getDataset,
+    ).not.toHaveBeenCalled()
+
+    expect(
+      getDatasetAnalysis,
+    ).not.toHaveBeenCalled()
+  })
+
+  it('provides navigation back to the dataset workspace', async () => {
+    const user = userEvent.setup()
+
+    renderApplication(analysisPath)
+
+    await screen.findByRole('navigation', {
+      name: 'Analysis sections',
+    })
+
+    await user.click(
+      screen.getByRole('link', {
+        name: 'Back to datasets',
+      }),
+    )
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Datasets',
+        level: 1,
       }),
     ).toBeInTheDocument()
   })
