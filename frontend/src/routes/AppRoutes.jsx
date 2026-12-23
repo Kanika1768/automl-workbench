@@ -34,6 +34,31 @@ const DatasetAnalysisPage = lazy(() =>
     }),
   ),
 )
+const ExperimentDetailsPage = lazy(() =>
+  import('../pages/ExperimentDetailsPage').then(
+    (module) => ({
+      default: module.ExperimentDetailsPage,
+    }),
+  ),
+)
+
+
+const CreateExperimentPage = lazy(() =>
+  import('../pages/CreateExperimentPage').then(
+    (module) => ({
+      default: module.CreateExperimentPage,
+    }),
+  ),
+)
+
+
+const EditExperimentPage = lazy(() =>
+  import('../pages/EditExperimentPage').then(
+    (module) => ({
+      default: module.EditExperimentPage,
+    }),
+  ),
+)
 export function AppRoutes() {
   return (
     <Routes>
@@ -82,9 +107,58 @@ export function AppRoutes() {
             }
           />
 
+
           <Route
             path="experiments"
             element={<ExperimentsPage />}
+          />
+
+          <Route
+            path="experiments/new"
+            element={
+              <Suspense
+                fallback={
+                  <LoadingState
+                    title="Loading experiment wizard..."
+                    description="Preparing the experiment configuration tools."
+                  />
+                }
+              >
+                <CreateExperimentPage />
+              </Suspense>
+            }
+          />
+
+          <Route
+            path="experiments/:experimentId"
+            element={
+              <Suspense
+                fallback={
+                  <LoadingState
+                    title="Loading experiment workspace..."
+                    description="Preparing the saved experiment configuration."
+                  />
+                }
+              >
+                <ExperimentDetailsPage />
+              </Suspense>
+            }
+          />
+
+          <Route
+            path="experiments/:experimentId/edit"
+            element={
+              <Suspense
+                fallback={
+                  <LoadingState
+                    title="Loading experiment editor..."
+                    description="Preparing the experiment configuration tools."
+                  />
+                }
+              >
+                <EditExperimentPage />
+              </Suspense>
+            }
           />
 
           <Route

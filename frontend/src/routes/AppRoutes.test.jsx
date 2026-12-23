@@ -20,8 +20,10 @@ import { MemoryRouter } from 'react-router-dom'
 
 import { AppRoutes } from './AppRoutes'
 import { AuthContext } from '../context/AuthContext'
-import { getDataset } from '../api/datasets'
-
+import {
+  getDataset,
+  listDatasets,
+} from '../api/datasets'
 import {
   getDatasetAnalysis,
 } from '../api/analysis'
@@ -29,15 +31,33 @@ import {
 import {
   DATASET_ID,
   makeDataset,
+  makeDatasetList,
 } from '../test/datasetFixtures'
 
 import {
   makeAnalysis,
 } from '../test/analysisFixtures'
 
+import {
+  getExperiment,
+  listExperiments,
+} from '../api/experiments'
+
+import {
+  EXPERIMENT_ID,
+  makeExperiment,
+  makeExperimentList,
+} from '../test/experimentFixtures'
+
 vi.mock('../api/datasets', async (importOriginal) => ({
   ...await importOriginal(),
   getDataset: vi.fn(),
+  listDatasets: vi.fn(async () => ({
+    datasets: [],
+    total: 0,
+    limit: 20,
+    offset: 0,
+  })),
 }))
 
 
@@ -45,7 +65,18 @@ vi.mock('../api/analysis', async (importOriginal) => ({
   ...await importOriginal(),
   getDatasetAnalysis: vi.fn(),
 }))
+vi.mock('../api/experiments', async (importOriginal) => ({
+  ...await importOriginal(),
 
+  getExperiment: vi.fn(),
+
+  listExperiments: vi.fn(async () => ({
+    experiments: [],
+    total: 0,
+    limit: 20,
+    offset: 0,
+  })),
+}))
 vi.mock('../hooks/useDashboard', () => ({
   useDashboard: () => ({
     data: null,
@@ -1114,5 +1145,551 @@ describe('Dataset analysis routing', () => {
         level: 1,
       }),
     ).toBeInTheDocument()
+  })
+})
+
+describe('Experiment details routing', () => {
+  const experimentPath =
+    `/experiments/${EXPERIMENT_ID}`
+
+
+  beforeEach(() => {
+    getExperiment.mockReset()
+    getDataset.mockReset()
+    listExperiments.mockReset()
+
+    getExperiment.mockResolvedValue(
+      makeExperiment(),
+    )
+
+    getDataset.mockResolvedValue(
+      makeDataset(),
+    )
+
+    listExperiments.mockResolvedValue(
+      makeExperimentList(),
+    )
+  })
+
+
+  it('renders the experiment details workspace for authenticated users', async () => {
+    renderApplication(experimentPath)
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Customer churn classification',
+        level: 1,
+      }),
+    ).toBeInTheDocument()
+
+    expect(
+      screen.getByRole('region', {
+        name: 'Experiment configuration',
+      }),
+    ).toBeInTheDocument()
+
+    expect(
+      getExperiment,
+    ).toHaveBeenCalledWith(
+      EXPERIMENT_ID,
+      {
+        signal: expect.any(AbortSignal),
+      },
+    )
+  })
+
+
+  it('renders experiment details inside the protected workspace layout', async () => {
+    renderApplication(experimentPath)
+
+    const main = screen.getByRole('main')
+
+    expect(
+      await within(main).findByRole(
+        'region',
+        {
+          name: 'Experiment configuration',
+        },
+      ),
+    ).toBeInTheDocument()
+
+    expect(
+      getDesktopSidebar(),
+    ).toBeInTheDocument()
+
+    expect(
+      getBreadcrumb(),
+    ).toBeInTheDocument()
+  })
+
+
+  it('redirects unauthenticated users to login without retrieving experiment data', () => {
+    renderApplication(experimentPath, {
+      user: null,
+      status: 'unauthenticated',
+      isAuthenticated: false,
+    })
+
+    expect(
+      screen.getByRole('heading', {
+        name: 'Welcome back',
+      }),
+    ).toBeInTheDocument()
+
+    expect(
+      screen.queryByRole('complementary', {
+        name: 'Desktop workspace sidebar',
+      }),
+    ).not.toBeInTheDocument()
+
+    expect(
+      getExperiment,
+    ).not.toHaveBeenCalled()
+
+    expect(
+      getDataset,
+    ).not.toHaveBeenCalled()
+  })
+
+
+  it('does not retrieve experiment data during authentication initialization', () => {
+    renderApplication(experimentPath, {
+      user: null,
+      status: 'initializing',
+      isAuthenticated: false,
+      isInitializing: true,
+    })
+
+    expect(
+      screen.queryByRole('region', {
+        name: 'Experiment configuration',
+      }),
+    ).not.toBeInTheDocument()
+
+    expect(
+      screen.queryByRole('complementary', {
+        name: 'Desktop workspace sidebar',
+      }),
+    ).not.toBeInTheDocument()
+
+    expect(
+      getExperiment,
+    ).not.toHaveBeenCalled()
+
+    expect(
+      getDataset,
+    ).not.toHaveBeenCalled()
+  })
+
+
+  it('handles invalid experiment identifiers inside the workspace', async () => {
+    renderApplication(
+      '/experiments/invalid-id',
+    )
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Invalid experiment identifier',
+      }),
+    ).toBeInTheDocument()
+
+    expect(
+      getDesktopSidebar(),
+    ).toBeInTheDocument()
+
+    expect(
+      getExperiment,
+    ).not.toHaveBeenCalled()
+
+    expect(
+      getDataset,
+    ).not.toHaveBeenCalled()
+  })
+
+
+  it('provides navigation back to the experiment collection', async () => {
+    const user = userEvent.setup()
+
+    renderApplication(experimentPath)
+
+    await screen.findByRole('region', {
+      name: 'Experiment configuration',
+    })
+
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Back to experiments',
+      }),
+    )
+
+    expect(
+      await within(
+        screen.getByRole('main'),
+      ).findByRole('heading', {
+        name: 'Experiments',
+        level: 1,
+      }),
+    ).toBeInTheDocument()
+
+    expect(
+      await screen.findByRole('article', {
+        name: 'Customer churn classification',
+      }),
+    ).toBeInTheDocument()
+
+    expect(
+      screen.queryByRole('region', {
+        name: 'Experiment configuration',
+      }),
+    ).not.toBeInTheDocument()
+  })
+
+
+  it('opens experiment details from the saved experiment collection', async () => {
+    const user = userEvent.setup()
+
+    renderApplication('/experiments')
+
+    const experimentCard =
+      await screen.findByRole('article', {
+        name: 'Customer churn classification',
+      })
+
+    await user.click(
+      within(experimentCard).getByRole(
+        'button',
+        {
+          name: 'View experiment Customer churn classification',
+        },
+      ),
+    )
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Customer churn classification',
+        level: 1,
+      }),
+    ).toBeInTheDocument()
+
+    expect(
+      screen.getByRole('region', {
+        name: 'Experiment configuration',
+      }),
+    ).toBeInTheDocument()
+
+    expect(
+      getExperiment,
+    ).toHaveBeenCalledWith(
+      EXPERIMENT_ID,
+      {
+        signal: expect.any(AbortSignal),
+      },
+    )
+  })
+
+
+  it('preserves workspace sidebar navigation from experiment details', async () => {
+    const user = userEvent.setup()
+
+    renderApplication(experimentPath)
+
+    await screen.findByRole('region', {
+      name: 'Experiment configuration',
+    })
+
+    await user.click(
+      within(getDesktopNavigation()).getByRole(
+        'link',
+        {
+          name: 'Overview',
+        },
+      ),
+    )
+
+    expect(
+      await within(
+        screen.getByRole('main'),
+      ).findByRole('heading', {
+        name: 'Overview',
+        level: 1,
+      }),
+    ).toBeInTheDocument()
+
+    expect(
+      screen.queryByRole('region', {
+        name: 'Experiment configuration',
+      }),
+    ).not.toBeInTheDocument()
+  })
+})
+
+describe('Experiment configuration routing', () => {
+  const createPath = '/experiments/new'
+
+  const editPath =
+    `/experiments/${EXPERIMENT_ID}/edit`
+
+
+  beforeEach(() => {
+    getExperiment.mockReset()
+    getDataset.mockReset()
+    listDatasets.mockReset()
+    listExperiments.mockReset()
+
+    getExperiment.mockResolvedValue(
+      makeExperiment(),
+    )
+
+    getDataset.mockResolvedValue(
+      makeDataset(),
+    )
+
+    listDatasets.mockResolvedValue(
+      makeDatasetList(),
+    )
+
+    listExperiments.mockResolvedValue(
+      makeExperimentList(),
+    )
+  })
+
+
+  it('renders the creation wizard inside the protected workspace', async () => {
+    renderApplication(createPath)
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Create experiment',
+        level: 1,
+      }),
+    ).toBeInTheDocument()
+
+    expect(
+      screen.getByRole('textbox', {
+        name: 'Experiment name',
+      }),
+    ).toHaveValue('')
+
+    expect(
+      await screen.findByRole('radio', {
+        name: /customer_churn/i,
+      }),
+    ).toBeInTheDocument()
+
+    expect(
+      getDesktopSidebar(),
+    ).toBeInTheDocument()
+
+    expect(
+      getExperiment,
+    ).not.toHaveBeenCalled()
+  })
+
+
+  it('renders the saved configuration in the experiment editor', async () => {
+    renderApplication(editPath)
+
+    expect(
+      await screen.findByRole('textbox', {
+        name: 'Experiment name',
+      }),
+    ).toHaveValue(
+      'Customer churn classification',
+    )
+
+    expect(
+      screen.getByRole('heading', {
+        name: 'Edit experiment',
+        level: 1,
+      }),
+    ).toBeInTheDocument()
+
+    expect(
+      getExperiment,
+    ).toHaveBeenCalledWith(
+      EXPERIMENT_ID,
+      {
+        signal: expect.any(AbortSignal),
+      },
+    )
+
+    expect(
+      getDesktopSidebar(),
+    ).toBeInTheDocument()
+
+    expect(
+      listDatasets,
+    ).not.toHaveBeenCalled()
+  })
+
+
+  it.each([
+    createPath,
+    editPath,
+  ])('protects the configuration route %s', (path) => {
+    renderApplication(path, {
+      user: null,
+      status: 'unauthenticated',
+      isAuthenticated: false,
+    })
+
+    expect(
+      screen.getByRole('heading', {
+        name: 'Welcome back',
+      }),
+    ).toBeInTheDocument()
+
+    expect(
+      getExperiment,
+    ).not.toHaveBeenCalled()
+
+    expect(
+      getDataset,
+    ).not.toHaveBeenCalled()
+
+    expect(
+      listDatasets,
+    ).not.toHaveBeenCalled()
+  })
+
+
+  it.each([
+    createPath,
+    editPath,
+  ])('does not load configuration data during authentication initialization for %s', (path) => {
+    renderApplication(path, {
+      user: null,
+      status: 'initializing',
+      isAuthenticated: false,
+      isInitializing: true,
+    })
+
+    expect(
+      screen.queryByRole('textbox', {
+        name: 'Experiment name',
+      }),
+    ).not.toBeInTheDocument()
+
+    expect(
+      getExperiment,
+    ).not.toHaveBeenCalled()
+
+    expect(
+      getDataset,
+    ).not.toHaveBeenCalled()
+
+    expect(
+      listDatasets,
+    ).not.toHaveBeenCalled()
+  })
+
+
+  it('opens the creation wizard from the experiment collection', async () => {
+    const user = userEvent.setup()
+
+    renderApplication('/experiments')
+
+    await user.click(
+      screen.getByRole('button', {
+        name: 'New experiment',
+      }),
+    )
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Create experiment',
+        level: 1,
+      }),
+    ).toBeInTheDocument()
+
+    expect(
+      screen.getByRole('textbox', {
+        name: 'Experiment name',
+      }),
+    ).toHaveValue('')
+  })
+
+
+  it('opens the editor from a saved experiment card', async () => {
+    const user = userEvent.setup()
+
+    renderApplication('/experiments')
+
+    const experimentCard =
+      await screen.findByRole('article', {
+        name: 'Customer churn classification',
+      })
+
+    await user.click(
+      within(experimentCard).getByRole(
+        'button',
+        {
+          name: 'Edit experiment Customer churn classification',
+        },
+      ),
+    )
+
+    expect(
+      await screen.findByRole('textbox', {
+        name: 'Experiment name',
+      }),
+    ).toHaveValue(
+      'Customer churn classification',
+    )
+  })
+
+
+  it('opens the editor from the experiment details page', async () => {
+    const user = userEvent.setup()
+
+    renderApplication(
+      `/experiments/${EXPERIMENT_ID}`,
+    )
+
+    await screen.findByRole('region', {
+      name: 'Experiment configuration',
+    })
+
+    await user.click(
+      screen.getByRole('button', {
+        name: 'Edit configuration',
+      }),
+    )
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Edit experiment',
+        level: 1,
+      }),
+    ).toBeInTheDocument()
+
+    expect(
+      await screen.findByRole('textbox', {
+        name: 'Experiment name',
+      }),
+    ).toHaveValue(
+      'Customer churn classification',
+    )
+  })
+
+
+  it('rejects an invalid experiment identifier without retrieving data', async () => {
+    renderApplication(
+      '/experiments/invalid-id/edit',
+    )
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Invalid experiment identifier',
+      }),
+    ).toBeInTheDocument()
+
+    expect(
+      getExperiment,
+    ).not.toHaveBeenCalled()
+
+    expect(
+      getDataset,
+    ).not.toHaveBeenCalled()
   })
 })
