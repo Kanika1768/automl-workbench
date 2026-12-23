@@ -271,7 +271,7 @@ function setValidatedSteps(updater) {
       ...previous,
       description,
     }))
-  }  
+  }
 function setDatasetId(datasetId) {
   if (typeof datasetId !== 'string') {
     throw new TypeError(

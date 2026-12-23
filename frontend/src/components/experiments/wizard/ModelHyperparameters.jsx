@@ -689,7 +689,7 @@ function ModelParameterPanel({
                         value,
                     )
                 }
-            }}            
+            }}
             />
           ),
         )}

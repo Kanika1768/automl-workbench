@@ -40,6 +40,10 @@ import {
 } from '../components/experiments/ExperimentConfigurationSummary'
 
 import {
+  ExperimentTrainingWorkspace,
+} from '../components/experiments/training/ExperimentTrainingWorkspace'
+
+import {
   useExperiment,
 } from '../hooks/useExperiment'
 
@@ -396,6 +400,11 @@ export function ExperimentDetailsPage() {
               isError={datasetFailed}
               error={datasetError}
               onRetry={reloadDataset}
+            />
+
+            <ExperimentTrainingWorkspace
+              key={experiment.id}
+              experiment={experiment}
             />
 
             <div className="space-y-2">
