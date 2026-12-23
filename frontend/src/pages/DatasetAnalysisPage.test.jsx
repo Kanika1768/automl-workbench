@@ -364,6 +364,7 @@ describe('Dataset analysis lifecycle', () => {
     expect(getDataset).toHaveBeenCalledTimes(1)
   })
 
+
   it('cancels pending analysis on unmount', async () => {
     getDatasetAnalysis.mockReturnValueOnce(
       new Promise(() => {}),
@@ -374,6 +375,12 @@ describe('Dataset analysis lifecycle', () => {
     await screen.findByText(
       'Analyzing dataset...',
     )
+
+    await waitFor(() => {
+      expect(
+        getDatasetAnalysis,
+      ).toHaveBeenCalledTimes(1)
+    })
 
     const [, options] =
       getDatasetAnalysis.mock.calls[0]
