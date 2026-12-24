@@ -44,6 +44,11 @@ import {
 } from '../api/experiments'
 
 import {
+  getRegisteredModel,
+  listRegisteredModels,
+} from '../api/registeredModels'
+
+import {
   EXPERIMENT_ID,
   makeExperiment,
   makeExperimentList,
@@ -77,6 +82,19 @@ vi.mock('../api/experiments', async (importOriginal) => ({
     offset: 0,
   })),
 }))
+vi.mock('../api/registeredModels', async (importOriginal) => ({
+  ...await importOriginal(),
+
+  getRegisteredModel: vi.fn(),
+
+  listRegisteredModels: vi.fn(async () => ({
+    models: [],
+    total: 0,
+    limit: 20,
+    offset: 0,
+  })),
+}))
+
 vi.mock('../hooks/useDashboard', () => ({
   useDashboard: () => ({
     data: null,
@@ -1691,5 +1709,148 @@ describe('Experiment configuration routing', () => {
     expect(
       getDataset,
     ).not.toHaveBeenCalled()
+  })
+})
+// ============================================================
+// Registered model details routing
+// ============================================================
+
+describe('Registered model details routing', () => {
+  const modelId =
+    '11111111-1111-4111-8111-111111111111'
+
+  const modelPath =
+    `/models/${modelId}`
+
+
+  it('renders the model details workspace for authenticated users', async () => {
+    getRegisteredModel.mockReturnValueOnce(
+      new Promise(() => {}),
+    )
+
+    renderApplication(modelPath)
+
+    expect(
+      await screen.findByText(
+        'Loading registered model...',
+      ),
+    ).toBeInTheDocument()
+
+    expect(
+      getRegisteredModel,
+    ).toHaveBeenCalledExactlyOnceWith(
+      modelId,
+      {
+        signal: expect.any(AbortSignal),
+      },
+    )
+
+    expect(
+      getDesktopSidebar(),
+    ).toBeInTheDocument()
+
+    expect(
+      screen.getByRole('main'),
+    ).toBeInTheDocument()
+
+    expect(
+      within(getBreadcrumb()).getByText(
+        'Model Registry',
+      ),
+    ).toBeInTheDocument()
+  })
+
+
+  it('redirects unauthenticated users to login without retrieving model data', () => {
+    renderApplication(modelPath, {
+      user: null,
+      status: 'unauthenticated',
+      isAuthenticated: false,
+    })
+
+    expect(
+      screen.getByRole('heading', {
+        name: 'Welcome back',
+      }),
+    ).toBeInTheDocument()
+
+    expect(
+      screen.queryByRole('complementary', {
+        name: 'Desktop workspace sidebar',
+      }),
+    ).not.toBeInTheDocument()
+
+    expect(
+      getRegisteredModel,
+    ).not.toHaveBeenCalled()
+  })
+
+
+  it('does not retrieve model data during authentication initialization', () => {
+    renderApplication(modelPath, {
+      user: null,
+      status: 'initializing',
+      isAuthenticated: false,
+      isInitializing: true,
+    })
+
+    expect(
+      getRegisteredModel,
+    ).not.toHaveBeenCalled()
+
+    expect(
+      screen.queryByRole('complementary', {
+        name: 'Desktop workspace sidebar',
+      }),
+    ).not.toBeInTheDocument()
+  })
+
+
+  it('handles invalid model identifiers inside the protected workspace', async () => {
+    renderApplication('/models/invalid-id')
+
+    expect(
+      await screen.findByText(
+        'Invalid model identifier',
+      ),
+    ).toBeInTheDocument()
+
+    expect(
+      getDesktopSidebar(),
+    ).toBeInTheDocument()
+
+    expect(
+      getRegisteredModel,
+    ).not.toHaveBeenCalled()
+  })
+
+
+  it('provides navigation back to the Model Registry', async () => {
+    const user = userEvent.setup()
+
+    renderApplication('/models/invalid-id')
+
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'Back to Model Registry',
+      }),
+    )
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'Model Registry',
+        level: 1,
+      }),
+    ).toBeInTheDocument()
+
+    expect(
+      await screen.findByText(
+        'No registered models yet',
+      ),
+    ).toBeInTheDocument()
+
+    expect(
+      listRegisteredModels,
+    ).toHaveBeenCalled()
   })
 })

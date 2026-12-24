@@ -59,6 +59,17 @@ const EditExperimentPage = lazy(() =>
     }),
   ),
 )
+
+
+const ModelDetailsPage = lazy(() =>
+  import('../pages/ModelDetailsPage').then(
+    (module) => ({
+      default: module.ModelDetailsPage,
+    }),
+  ),
+)
+
+
 export function AppRoutes() {
   return (
     <Routes>
@@ -164,6 +175,22 @@ export function AppRoutes() {
           <Route
             path="models"
             element={<ModelsPage />}
+          />
+
+          <Route
+            path="models/:modelId"
+            element={
+              <Suspense
+                fallback={
+                  <LoadingState
+                    title="Loading model workspace..."
+                    description="Preparing the registered model details."
+                  />
+                }
+              >
+                <ModelDetailsPage />
+              </Suspense>
+            }
           />
 
           <Route
