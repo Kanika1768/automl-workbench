@@ -147,6 +147,9 @@ export function WizardStepContent({
           onResetModelHyperparameters={
             formState.resetModelHyperparameters
           }
+          onOptimizationChange={
+            formState.setOptimizationField
+          }
           disabled={disabled}
         />
       )

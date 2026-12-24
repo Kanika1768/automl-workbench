@@ -27,6 +27,10 @@ import {
 } from '../../../lib/formatters'
 
 import {
+  getTrainingWorkload,
+} from '../../../lib/trainingWorkload'
+
+import {
   ConfirmDialog,
 } from '../../common/ConfirmDialog'
 
@@ -61,6 +65,10 @@ import {
 import {
   ModelComparison,
 } from './ModelComparison'
+
+import {
+  OptimizationResults,
+} from './OptimizationResults'
 
 import {
   ModelEvaluation,
@@ -231,6 +239,13 @@ function SelectedTrainingResult({
               </div>
             )}
 
+            {run.selection_result && (
+              <OptimizationResults
+                key={run.id}
+                selection={run.selection_result}
+              />
+            )}
+
             {run.status === 'succeeded' &&
               run.evaluation_result && (
                 <div className="border-t border-border pt-6">
@@ -311,23 +326,13 @@ export function ExperimentTrainingWorkspace({
     history.isLatestPage &&
     !history.hasActiveRun
 
-  const selectedModels =
-    experiment.configuration
-      ?.training
-      ?.selected_models
-
-  const foldCount =
-    experiment.configuration
-      ?.training
-      ?.cross_validation
-      ?.n_splits
+  const workload =
+    getTrainingWorkload(
+      experiment.configuration,
+    )
 
   const configurationReady =
-    Array.isArray(selectedModels) &&
-    selectedModels.length > 0 &&
-    Number.isInteger(foldCount) &&
-    foldCount >= 2 &&
-    foldCount <= 10
+    workload.isValid
 
   const canStartTraining =
     !disabled &&
@@ -378,7 +383,10 @@ export function ExperimentTrainingWorkspace({
 
     try {
       const run =
-        await execution.startTraining()
+        await execution.startTraining({
+          searchBudgetSeconds:
+            workload.searchBudgetSeconds,
+        })
 
       if (!mountedRef.current) {
         return
@@ -568,7 +576,11 @@ export function ExperimentTrainingWorkspace({
         onClose={closeTrainingConfirmation}
         onConfirm={confirmTraining}
         title="Start model training?"
-        description="Training will use the saved experiment configuration to compare the selected algorithms, fit the winning model and evaluate it on the held-out test set. A successful execution will also register the trained model."
+        description={
+          workload.optimizationEnabled
+            ? 'Training will evaluate the configured baselines and search additional hyperparameter configurations using cross-validation. The winning model will be fitted and evaluated on the held-out test set. Optimization may take longer than standard training. A successful execution will also register the trained model.'
+            : 'Training will use the saved experiment configuration to compare the selected algorithms, fit the winning model and evaluate it on the held-out test set. A successful execution will also register the trained model.'
+        }
         confirmLabel="Start training"
         cancelLabel="Cancel"
       />

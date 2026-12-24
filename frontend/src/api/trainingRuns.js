@@ -1,11 +1,43 @@
 
 import { apiClient } from './client'
 
+import {
+  EXPERIMENT_LIMITS,
+} from '../lib/experimentConfig'
+
 export const DEFAULT_TRAINING_RUN_PAGE_SIZE = 20
 export const MAX_TRAINING_RUN_PAGE_SIZE = 100
 export const MAX_TRAINING_RUN_OFFSET = 2_147_483_647
 
 export const TRAINING_RUN_TIMEOUT = 600_000
+
+export const MAX_TRAINING_SEARCH_BUDGET_SECONDS =
+  EXPERIMENT_LIMITS.selectedModelsMax *
+  EXPERIMENT_LIMITS.optimizationTimeoutMax
+
+export const MAX_TRAINING_RUN_TIMEOUT =
+  TRAINING_RUN_TIMEOUT +
+  MAX_TRAINING_SEARCH_BUDGET_SECONDS * 1000
+
+export function getTrainingRunTimeout(
+  searchBudgetSeconds = 0,
+) {
+  if (
+    !Number.isInteger(searchBudgetSeconds) ||
+    searchBudgetSeconds < 0 ||
+    searchBudgetSeconds >
+      MAX_TRAINING_SEARCH_BUDGET_SECONDS
+  ) {
+    throw new RangeError(
+      `Training search budget must be an integer between 0 and ${MAX_TRAINING_SEARCH_BUDGET_SECONDS} seconds.`,
+    )
+  }
+
+  return (
+    TRAINING_RUN_TIMEOUT +
+    searchBudgetSeconds * 1000
+  )
+}
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -61,14 +93,19 @@ function validatePagination(limit, offset) {
  */
 export async function executeTrainingRun(
   experimentId,
-  { signal } = {},
+  {
+    signal,
+    searchBudgetSeconds = 0,
+  } = {},
 ) {
   const response = await apiClient.post(
     getTrainingRunsPath(experimentId),
     undefined,
     {
       signal,
-      timeout: TRAINING_RUN_TIMEOUT,
+      timeout: getTrainingRunTimeout(
+        searchBudgetSeconds,
+      ),
     },
   )
 

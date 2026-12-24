@@ -404,6 +404,7 @@ def test_environment_metadata_persistence(
     expected_keys = {
         "python",
         "scikit_learn",
+        "optuna",
         "pandas",
         "numpy",
         "scipy",

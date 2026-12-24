@@ -202,9 +202,22 @@ def fit_best_pipeline(
         )
 
     try:
+        training_config = config.training
+
+        if training_config.optimization.enabled:
+            payload = training_config.model_dump()
+
+            payload["hyperparameters"][best_model_name] = (
+                best_candidate.hyperparameters
+            )
+
+            training_config = type(training_config).model_validate(
+                payload
+            )
+
         estimator = build_estimator(
             model_name=best_model_name,
-            config=config.training,
+            config=training_config,
         )
 
         pipeline = build_model_pipeline(
@@ -333,10 +346,23 @@ def train_classification_model(
     # Stage 5: Construct the complete experiment result
     # --------------------------------------------------------
 
-    best_model_hyperparameters = get_model_hyperparameters(
-        model_name=best_model_name,
-        config=config.training,
-    )
+    if config.training.optimization.enabled:
+        best_candidate = selection_result.best_candidate
+
+        if best_candidate is None:
+            raise TrainingError(
+                "The winning model configuration is unavailable."
+            )
+
+        best_model_hyperparameters = (
+            best_candidate.hyperparameters.copy()
+        )
+
+    else:
+        best_model_hyperparameters = get_model_hyperparameters(
+            model_name=best_model_name,
+            config=config.training,
+        )
 
     return TrainingResult(
         config=config,

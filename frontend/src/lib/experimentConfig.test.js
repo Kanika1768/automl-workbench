@@ -109,6 +109,10 @@ describe('Experiment configuration limits', () => {
       crossValidationMax: 10,
       selectedModelsMin: 1,
       selectedModelsMax: 5,
+      optimizationTrialsMin: 1,
+      optimizationTrialsMax: 30,
+      optimizationTimeoutMin: 10,
+      optimizationTimeoutMax: 120,
     })
   })
 
@@ -659,6 +663,11 @@ describe('Training configuration factories', () => {
     expect(
       createDefaultTrainingConfig(),
     ).toEqual({
+      optimization: {
+        enabled: false,
+        n_trials: 15,
+        timeout_seconds: 60,
+      },
       selected_models: EXPECTED_MODELS,
       selection_metric: 'f1_macro',
       random_state: 42,
@@ -916,4 +925,26 @@ describe('Configuration label helpers', () => {
       ).toBe('Unknown metric')
     },
   )
+})
+
+
+describe('Optimization configuration defaults', () => {
+  it('isolates optimization settings between configurations', () => {
+    const first = createDefaultTrainingConfig()
+    const second = createDefaultTrainingConfig()
+
+    first.optimization.enabled = true
+    first.optimization.n_trials = 30
+    first.optimization.timeout_seconds = 120
+
+    expect(second.optimization).toEqual({
+      enabled: false,
+      n_trials: 15,
+      timeout_seconds: 60,
+    })
+
+    expect(first.optimization).not.toBe(
+      second.optimization,
+    )
+  })
 })

@@ -243,19 +243,44 @@ class RegisteredModelResponse(
                 "the configuration snapshot."
             )
 
-        expected_hyperparameters = getattr(
+        parameter_schema = getattr(
             training_config.hyperparameters,
             self.model_name,
-        ).model_dump(mode="json")
+        )
 
-        if (
+        expected_hyperparameters = parameter_schema.model_dump(
+            mode="json"
+        )
+
+        actual_hyperparameters = (
             metadata.best_model_hyperparameters
-            != expected_hyperparameters
-        ):
-            raise ValueError(
-                "Model hyperparameters do not match "
-                "the configuration snapshot."
-            )
+        )
+
+        if training_config.optimization.enabled:
+
+            validated_parameters = type(
+                parameter_schema
+            ).model_validate(actual_hyperparameters)
+
+            if (
+                validated_parameters.model_dump(mode="json")
+                != actual_hyperparameters
+            ):
+                raise ValueError(
+                    "Optimized model hyperparameters must "
+                    "contain a complete configuration."
+                )
+
+        else:
+
+            if (
+                actual_hyperparameters
+                != expected_hyperparameters
+            ):
+                raise ValueError(
+                    "Model hyperparameters do not match "
+                    "the configuration snapshot."
+                )
 
         # Validate class labels and class counts.
 

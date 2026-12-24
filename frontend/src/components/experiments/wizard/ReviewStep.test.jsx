@@ -2165,3 +2165,91 @@ describe('ReviewStep real payload integration', () => {
     ).toBe(5)
   })
 })
+
+
+// ============================================================
+// Optimization configuration review
+// ============================================================
+
+describe('ReviewStep optimization configuration', () => {
+  it('displays the configured optimization strategy and search budget', () => {
+    const form = makeForm()
+
+    form.configuration.training.selected_models = [
+      'logistic_regression',
+      'random_forest',
+    ]
+
+    form.configuration.training.optimization = {
+      enabled: true,
+      n_trials: 12,
+      timeout_seconds: 90,
+    }
+
+    renderReview({ form })
+
+    const summary = within(
+      screen.getByLabelText(
+        'Optimization configuration summary',
+      ),
+    )
+
+    expect(
+      summary.getByText('Optimized', {
+        exact: true,
+      }),
+    ).toBeInTheDocument()
+
+    expect(
+      summary.getByText('12', {
+        exact: true,
+      }),
+    ).toBeInTheDocument()
+
+    expect(
+      summary.getByText('90 seconds', {
+        exact: true,
+      }),
+    ).toBeInTheDocument()
+
+    expect(
+      summary.getByText('24', {
+        exact: true,
+      }),
+    ).toBeInTheDocument()
+
+    expectStatistic('Validation errors', 0)
+  })
+
+  it('assigns invalid optimization settings to the model configuration step', () => {
+    const form = makeForm()
+
+    form.configuration.training.optimization = {
+      enabled: true,
+      n_trials: 31,
+      timeout_seconds: 9,
+    }
+
+    renderReview({ form })
+
+    const modelStep = within(
+      getStepItem(WIZARD_STEP_IDS.MODELS),
+    )
+
+    expect(
+      modelStep.getByText(
+        'Trials per model must be an integer between 1 and 30.',
+      ),
+    ).toBeInTheDocument()
+
+    expect(
+      modelStep.getByText(
+        'Search timeout must be an integer between 10 and 120 seconds.',
+      ),
+    ).toBeInTheDocument()
+
+    expectStatistic('Validation errors', 2)
+
+    expectCompleteErrorCount(form)
+  })
+})

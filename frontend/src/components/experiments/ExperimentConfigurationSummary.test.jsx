@@ -1652,3 +1652,232 @@ describe('Experiment configuration summary updates', () => {
     ).toBe(originalDataset)
   })
 })
+
+
+// ============================================================
+// Hyperparameter optimization summary
+// ============================================================
+
+describe('Experiment optimization summary', () => {
+  it('displays standard training without additional trials', () => {
+    const configuration =
+      makeExperimentConfiguration()
+
+    configuration.training.optimization = {
+      enabled: false,
+      n_trials: 15,
+      timeout_seconds: 60,
+    }
+
+    renderSummary({ configuration })
+
+    expectField('Training strategy', 'Standard')
+    expectField('Trials per algorithm', '15')
+
+    expectField(
+      'Search timeout per algorithm',
+      '60 seconds',
+    )
+
+    expectField('Maximum additional trials', '0')
+
+    expect(
+      screen.queryByText(
+        'Configured baseline hyperparameters',
+      ),
+    ).not.toBeInTheDocument()
+  })
+
+  it('displays the optimized training budget and baseline parameters', () => {
+    const configuration =
+      makeExperimentConfiguration()
+
+    configuration.training.selected_models = [
+      'logistic_regression',
+      'random_forest',
+    ]
+
+    configuration.training.optimization = {
+      enabled: true,
+      n_trials: 12,
+      timeout_seconds: 90,
+    }
+
+    renderSummary({ configuration })
+
+    expectField('Training strategy', 'Optimized')
+    expectField('Trials per algorithm', '12')
+
+    expectField(
+      'Search timeout per algorithm',
+      '90 seconds',
+    )
+
+    expectField('Maximum additional trials', '24')
+
+    expect(
+      screen.getByText(
+        'Configured baseline hyperparameters',
+      ),
+    ).toBeInTheDocument()
+
+    expect(
+      screen.getByText(
+        /Search timeouts are soft limits checked/,
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('supports historical configurations without optimization settings', () => {
+    const configuration =
+      makeExperimentConfiguration()
+
+    delete configuration.training.optimization
+
+    renderSummary({ configuration })
+
+    expectField('Training strategy', 'Standard')
+    expectField('Trials per algorithm', '15')
+
+    expectField(
+      'Search timeout per algorithm',
+      '60 seconds',
+    )
+
+    expectField('Maximum additional trials', '0')
+
+    expect(
+      configuration.training.optimization,
+    ).toBeUndefined()
+  })
+
+  it.each([0, 31, 2.5, '15', null])(
+    'does not calculate a budget for invalid trial count %j',
+    (trials) => {
+      const configuration =
+        makeExperimentConfiguration()
+
+      configuration.training.optimization = {
+        enabled: true,
+        n_trials: trials,
+        timeout_seconds: 60,
+      }
+
+      renderSummary({ configuration })
+
+      expectField('Trials per algorithm', '—')
+
+      expectField(
+        'Maximum additional trials',
+        '—',
+      )
+    },
+  )
+
+  it.each([9, 121, 60.5, '60', null])(
+    'displays a fallback for invalid timeout %j',
+    (timeout) => {
+      const configuration =
+        makeExperimentConfiguration()
+
+      configuration.training.optimization = {
+        enabled: true,
+        n_trials: 15,
+        timeout_seconds: timeout,
+      }
+
+      renderSummary({ configuration })
+
+      expectField(
+        'Search timeout per algorithm',
+        '—',
+      )
+    },
+  )
+
+  it('does not inflate the budget for duplicate algorithms', () => {
+    const configuration =
+      makeExperimentConfiguration()
+
+    configuration.training.selected_models = [
+      'logistic_regression',
+      'logistic_regression',
+    ]
+
+    configuration.training.optimization = {
+      enabled: true,
+      n_trials: 15,
+      timeout_seconds: 60,
+    }
+
+    renderSummary({ configuration })
+
+    expectField(
+      'Maximum additional trials',
+      '—',
+    )
+  })
+
+  it('handles an explicitly invalid optimization configuration', () => {
+    const configuration =
+      makeExperimentConfiguration()
+
+    configuration.training.optimization = null
+
+    renderSummary({ configuration })
+
+    expectField('Training strategy', '—')
+    expectField('Trials per algorithm', '—')
+
+    expectField(
+      'Search timeout per algorithm',
+      '—',
+    )
+
+    expectField(
+      'Maximum additional trials',
+      '—',
+    )
+  })
+
+  it('handles unavailable training configuration', () => {
+    renderSummary({ configuration: null })
+
+    expectField('Training strategy', '—')
+
+    expectField(
+      'Maximum additional trials',
+      '—',
+    )
+  })
+
+  it('does not mutate the optimization configuration', () => {
+    const configuration =
+      makeExperimentConfiguration()
+
+    configuration.training.selected_models = [
+      'logistic_regression',
+    ]
+
+    configuration.training.optimization = {
+      enabled: true,
+      n_trials: 30,
+      timeout_seconds: 120,
+    }
+
+    const original = structuredClone(configuration)
+
+    deepFreeze(configuration)
+
+    renderSummary({ configuration })
+
+    expectField('Training strategy', 'Optimized')
+
+    expectField(
+      'Maximum additional trials',
+      '30',
+    )
+
+    expect(configuration).toEqual(original)
+  })
+})

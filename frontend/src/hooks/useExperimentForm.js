@@ -5,6 +5,7 @@ import {
   createDefaultExperimentForm,
   createDefaultFeatureSelection,
   createDefaultModelHyperparameters,
+  createDefaultOptimizationConfig,
   SUPPORTED_MODELS,
   HYPERPARAMETER_DEFINITIONS,
 } from '../lib/experimentConfig'
@@ -41,6 +42,17 @@ function initializeForm(initialExperiment) {
     return createDefaultExperimentForm()
   }
 
+  const configuration = structuredClone(
+    initialExperiment.configuration,
+  )
+
+  if (
+    configuration.training.optimization === undefined
+  ) {
+    configuration.training.optimization =
+      createDefaultOptimizationConfig()
+  }
+
   return {
     dataset_id: initialExperiment.dataset_id,
 
@@ -49,9 +61,7 @@ function initializeForm(initialExperiment) {
     description:
       initialExperiment.description ?? '',
 
-    configuration: structuredClone(
-      initialExperiment.configuration,
-    ),
+    configuration,
   }
 }
 
@@ -71,6 +81,13 @@ const SPLIT_FIELDS = Object.freeze([
   'test_size',
   'random_state',
 ])
+
+const OPTIMIZATION_FIELDS = Object.freeze([
+  'enabled',
+  'n_trials',
+  'timeout_seconds',
+])
+
 
 const EVALUATION_FIELDS = Object.freeze([
   'selection_metric',
@@ -601,6 +618,33 @@ function setDatasetId(datasetId) {
 
 
   // ==========================================================
+  // Hyperparameter optimization
+  // ==========================================================
+
+  function setOptimizationField(field, value) {
+    assertSupportedField(
+      field,
+      OPTIMIZATION_FIELDS,
+    )
+
+    setForm((previous) =>
+      updateTraining(
+        previous,
+
+        (training) => ({
+          ...training,
+
+          optimization: {
+            ...training.optimization,
+            [field]: value,
+          },
+        }),
+      ),
+    )
+  }
+
+
+  // ==========================================================
   // Evaluation configuration
   // ==========================================================
 
@@ -841,6 +885,7 @@ function setDatasetId(datasetId) {
     toggleModel,
     setModelHyperparameter,
     resetModelHyperparameters,
+    setOptimizationField,
 
     // Evaluation
     setEvaluationField,

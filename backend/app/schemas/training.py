@@ -226,6 +226,25 @@ class CrossValidationConfig(TrainingConfigBase):
     ] = 42
 
 
+class OptimizationConfig(TrainingConfigBase):
+    """Configuration for bounded hyperparameter optimization."""
+
+    enabled: bool = Field(
+        default=False,
+        strict=True,
+    )
+
+    n_trials: Annotated[
+        int,
+        Field(strict=True, ge=1, le=30),
+    ] = 15
+
+    timeout_seconds: Annotated[
+        int,
+        Field(strict=True, ge=10, le=120),
+    ] = 60
+
+
 class TrainingConfig(TrainingConfigBase):
     """Complete configuration for automated model training."""
 
@@ -251,6 +270,10 @@ class TrainingConfig(TrainingConfigBase):
 
     hyperparameters: ModelHyperparameters = Field(
         default_factory=ModelHyperparameters,
+    )
+
+    optimization: OptimizationConfig = Field(
+        default_factory=OptimizationConfig,
     )
 
     @model_validator(mode="after")

@@ -32,6 +32,7 @@ import {
   validateEvaluationConfig,
   validateDataPreparationConfig,
   validateTrainingConfig,
+  validateOptimizationConfig,
   validateExperimentConfig,
   validateExperimentForm,
   hasValidationErrors,
@@ -1877,5 +1878,216 @@ describe('Sparse array validation', () => {
         'One or more selected models are unsupported.',
       )
     })
+  })
+})
+
+
+// ============================================================
+// Hyperparameter optimization validation
+// ============================================================
+
+describe('Optimization configuration validation', () => {
+  const path =
+    'configuration.training.optimization'
+
+  function makeOptimization(overrides = {}) {
+    return {
+      enabled: false,
+      n_trials: 15,
+      timeout_seconds: 60,
+      ...overrides,
+    }
+  }
+
+  it('accepts the default optimization configuration', () => {
+    expect(
+      validateOptimizationConfig(
+        makeOptimization(),
+      ),
+    ).toEqual({})
+  })
+
+  it.each([
+    [1, 10],
+    [30, 120],
+  ])(
+    'accepts boundary settings: %i trials and %i seconds',
+    (nTrials, timeoutSeconds) => {
+      expect(
+        validateOptimizationConfig(
+          makeOptimization({
+            enabled: true,
+            n_trials: nTrials,
+            timeout_seconds: timeoutSeconds,
+          }),
+        ),
+      ).toEqual({})
+    },
+  )
+
+  it('accepts a missing historical optimization configuration', () => {
+    expect(
+      validateOptimizationConfig(undefined),
+    ).toEqual({})
+  })
+
+  it.each([
+    null,
+    [],
+    true,
+    'enabled',
+    15,
+  ])(
+    'rejects an invalid optimization object: %j',
+    (value) => {
+      expectFieldError(
+        validateOptimizationConfig(value),
+        path,
+      )
+    },
+  )
+
+  it.each([
+    ['enabled', 'true'],
+    ['enabled', 1],
+    ['enabled', null],
+    ['n_trials', 0],
+    ['n_trials', 31],
+    ['n_trials', 1.5],
+    ['n_trials', '15'],
+    ['n_trials', true],
+    ['n_trials', NaN],
+    ['timeout_seconds', 9],
+    ['timeout_seconds', 121],
+    ['timeout_seconds', 60.5],
+    ['timeout_seconds', '60'],
+    ['timeout_seconds', Infinity],
+  ])(
+    'rejects invalid %s: %s',
+    (field, value) => {
+      const errors = validateOptimizationConfig(
+        makeOptimization({
+          [field]: value,
+        }),
+      )
+
+      expectFieldError(
+        errors,
+        `${path}.${field}`,
+      )
+    },
+  )
+
+  it.each([
+    'enabled',
+    'n_trials',
+    'timeout_seconds',
+  ])(
+    'rejects a missing %s field in an editable configuration',
+    (field) => {
+      const optimization = makeOptimization()
+
+      delete optimization[field]
+
+      expectFieldError(
+        validateOptimizationConfig(optimization),
+        `${path}.${field}`,
+      )
+    },
+  )
+
+  it('rejects unsupported optimization fields', () => {
+    expectFieldError(
+      validateOptimizationConfig(
+        makeOptimization({
+          unsupported_option: true,
+        }),
+      ),
+      path,
+    )
+  })
+
+  it('validates the search budget even when disabled', () => {
+    const errors = validateOptimizationConfig(
+      makeOptimization({
+        enabled: false,
+        n_trials: 0,
+        timeout_seconds: 121,
+      }),
+    )
+
+    expectFieldError(
+      errors,
+      `${path}.n_trials`,
+    )
+
+    expectFieldError(
+      errors,
+      `${path}.timeout_seconds`,
+    )
+  })
+
+  it('accepts historical training configurations', () => {
+    const training =
+      createDefaultTrainingConfig()
+
+    delete training.optimization
+
+    expect(
+      validateTrainingConfig(training),
+    ).toEqual({})
+  })
+
+  it('includes optimization errors in complete form validation', () => {
+    const form = makeValidForm()
+
+    form.configuration.training.optimization =
+      makeOptimization({
+        enabled: true,
+        n_trials: 31,
+      })
+
+    expectFieldError(
+      validateExperimentForm(form, DATASET),
+      `${path}.n_trials`,
+    )
+  })
+
+  it('preserves optimization settings in create and update payloads', () => {
+    const form = makeValidForm()
+
+    const optimization = makeOptimization({
+      enabled: true,
+      n_trials: 10,
+      timeout_seconds: 90,
+    })
+
+    form.configuration.training.optimization =
+      optimization
+
+    const createPayload =
+      buildExperimentCreatePayload(
+        form,
+        DATASET,
+      )
+
+    const updatePayload =
+      buildExperimentUpdatePayload(
+        form,
+        DATASET,
+      )
+
+    for (const payload of [
+      createPayload,
+      updatePayload,
+    ]) {
+      expect(
+        payload.configuration.training.optimization,
+      ).toEqual(optimization)
+
+      expect(
+        payload.configuration.training.optimization,
+      ).not.toBe(optimization)
+    }
   })
 })

@@ -2,7 +2,7 @@ import logging
 
 from dataclasses import dataclass
 from time import perf_counter
-from typing import Literal
+from typing import Literal, TYPE_CHECKING
 
 import numpy as np
 import pandas as pd
@@ -34,6 +34,10 @@ from app.ml_engine.evaluator import (
     calculate_classification_metrics,
     safe_metric,
 )
+
+if TYPE_CHECKING:
+    from app.ml_engine.optimizer import ModelOptimizationResult
+
 
 logger = logging.getLogger(__name__)
 
@@ -79,6 +83,7 @@ class ModelSelectionResult:
     ranked_candidates: tuple[CandidateResult, ...]
     best_model_name: ModelName | None
     total_duration_seconds: float
+    optimization_results: tuple["ModelOptimizationResult", ...] = ()
 
     @property
     def successful_count(self) -> int:
@@ -432,17 +437,37 @@ def select_best_model(
     )
 
     candidates = []
+    optimization_results = []
 
     for model_name in training_config.selected_models:
-        result = evaluate_candidate(
-            model_name=model_name,
-            X_train=X_train,
-            y_train=y_train,
-            feature_schema=feature_schema,
-            preprocessing_config=preprocessing_config,
-            training_config=training_config,
-            cv_splits=cv_splits,
-        )
+
+        if training_config.optimization.enabled:
+            from app.ml_engine.optimizer import optimize_candidate
+
+            optimization_result = optimize_candidate(
+                model_name=model_name,
+                X_train=X_train,
+                y_train=y_train,
+                feature_schema=feature_schema,
+                preprocessing_config=preprocessing_config,
+                training_config=training_config,
+                cv_splits=cv_splits,
+            )
+
+            optimization_results.append(optimization_result)
+
+            result = optimization_result.best_candidate
+
+        else:
+            result = evaluate_candidate(
+                model_name=model_name,
+                X_train=X_train,
+                y_train=y_train,
+                feature_schema=feature_schema,
+                preprocessing_config=preprocessing_config,
+                training_config=training_config,
+                cv_splits=cv_splits,
+            )
 
         candidates.append(result)
 
@@ -460,4 +485,5 @@ def select_best_model(
         ranked_candidates=ranked,
         best_model_name=best_model_name,
         total_duration_seconds=(perf_counter() - start_time),
+        optimization_results=tuple(optimization_results),
     )

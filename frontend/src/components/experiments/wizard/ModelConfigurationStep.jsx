@@ -3,6 +3,7 @@ import { Alert } from '../../ui/Alert'
 
 import { ModelSelection } from './ModelSelection'
 import { ModelHyperparameters } from './ModelHyperparameters'
+import { OptimizationConfiguration } from './OptimizationConfiguration'
 
 import {
   SUPPORTED_MODELS,
@@ -131,6 +132,7 @@ export function ModelConfigurationStep({
   onSelectedModelsChange,
   onModelHyperparameterChange,
   onResetModelHyperparameters,
+  onOptimizationChange,
   disabled = false,
 }) {
   const training =
@@ -178,6 +180,14 @@ export function ModelConfigurationStep({
         disabled={disabled}
       />
 
+      <OptimizationConfiguration
+        optimization={training?.optimization}
+        selectedModels={selectedModels}
+        errors={errors}
+        onChange={onOptimizationChange}
+        disabled={disabled}
+      />
+
       <ModelHyperparameters
         hyperparameters={hyperparameters}
         selectedModels={selectedModels}
@@ -201,7 +211,10 @@ export function ModelConfigurationStep({
         Each selected algorithm is evaluated
         using its configured hyperparameters
         and the experiment's cross-validation
-        strategy.
+        strategy. When optimization is enabled,
+        these hyperparameters define the baseline
+        configuration for comparison with
+        additional search trials.
       </Alert>
     </div>
   )

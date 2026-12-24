@@ -27,6 +27,10 @@ export const EXPERIMENT_LIMITS = Object.freeze({
   crossValidationMax: 10,
   selectedModelsMin: 1,
   selectedModelsMax: 5,
+  optimizationTrialsMin: 1,
+  optimizationTrialsMax: 30,
+  optimizationTimeoutMin: 10,
+  optimizationTimeoutMax: 120,
 })
 
 
@@ -460,6 +464,18 @@ export function createDefaultCrossValidationConfig() {
 
 
 /**
+ * Construct the default hyperparameter optimization settings.
+ */
+export function createDefaultOptimizationConfig() {
+  return {
+    enabled: false,
+    n_trials: 15,
+    timeout_seconds: 60,
+  }
+}
+
+
+/**
  * Construct the default automated training configuration.
  */
 export function createDefaultTrainingConfig() {
@@ -475,6 +491,9 @@ export function createDefaultTrainingConfig() {
 
     hyperparameters:
       createDefaultHyperparameters(),
+
+    optimization:
+      createDefaultOptimizationConfig(),
   }
 }
 

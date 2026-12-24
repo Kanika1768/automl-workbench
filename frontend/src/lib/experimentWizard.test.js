@@ -1415,3 +1415,77 @@ describe('Experiment wizard data immutability', () => {
     expect(dataset).toEqual(originalDataset)
   })
 })
+
+
+describe('Optimization wizard validation', () => {
+  const path =
+    'configuration.training.optimization.n_trials'
+
+  it('blocks forward navigation until optimization is valid', () => {
+    const form = makeValidForm()
+    const dataset = makeDataset()
+
+    const optimization =
+      form.configuration.training.optimization
+
+    optimization.enabled = true
+    optimization.n_trials = 31
+
+    const errors = validateWizardStep(
+      WIZARD_STEP_IDS.MODELS,
+      form,
+      dataset,
+    )
+
+    expect(errors).toHaveProperty(
+      [path],
+      expect.any(String),
+    )
+
+    expect(
+      getWizardNavigationBlocker(
+        WIZARD_STEP_IDS.MODELS,
+        WIZARD_STEP_IDS.EVALUATION,
+        form,
+        dataset,
+      ),
+    ).toEqual({
+      stepId: WIZARD_STEP_IDS.MODELS,
+      errors,
+    })
+
+    expect(
+      getFirstInvalidWizardStep(form, dataset),
+    ).toBe(WIZARD_STEP_IDS.MODELS)
+
+    optimization.n_trials = 15
+
+    expect(
+      getWizardNavigationBlocker(
+        WIZARD_STEP_IDS.MODELS,
+        WIZARD_STEP_IDS.EVALUATION,
+        form,
+        dataset,
+      ),
+    ).toBeNull()
+  })
+
+  it('accepts historical configurations without optimization', () => {
+    const form = makeValidForm()
+    const dataset = makeDataset()
+
+    delete form.configuration.training.optimization
+
+    expect(
+      validateWizardStep(
+        WIZARD_STEP_IDS.MODELS,
+        form,
+        dataset,
+      ),
+    ).toEqual({})
+
+    expect(
+      getFirstInvalidWizardStep(form, dataset),
+    ).toBeNull()
+  })
+})

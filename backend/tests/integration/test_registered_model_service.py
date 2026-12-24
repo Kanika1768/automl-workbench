@@ -1846,3 +1846,382 @@ def test_version_exhaustion_prevents_model_registration(
     assert list(
         settings.model_storage_path.glob("*.joblib")
     ) == []
+
+
+# ============================================================
+# Optimized training lifecycle and artifact integrity
+# ============================================================
+
+
+def test_optimized_training_registry_lifecycle(
+    db_session,
+    owner,
+    dataset,
+    make_experiment,
+    settings,
+):
+    from sklearn.metrics import (
+        accuracy_score,
+        f1_score,
+        confusion_matrix,
+    )
+
+    from app.schemas.training import ExperimentConfig
+
+    from app.ml_engine.data_splitter import (
+        prepare_classification_data,
+    )
+
+    from app.services.training_run import get_training_run
+
+    from test_training_run_service import load_dataset_dataframe
+
+    configuration = ExperimentConfig.model_validate({
+        "data_preparation": {
+            "feature_selection": {
+                "target_column": "target",
+            },
+        },
+        "training": {
+            "selected_models": [
+                "logistic_regression",
+            ],
+            "optimization": {
+                "enabled": True,
+                "n_trials": 6,
+                "timeout_seconds": 60,
+            },
+        },
+    })
+
+    original_snapshot = configuration.model_dump(
+        mode="json"
+    )
+
+    experiment = make_experiment(
+        owner.id,
+        dataset.id,
+        configuration=configuration,
+        name="Optimized Registry Lifecycle",
+    )
+
+    response = execute_training_run(
+        db=db_session,
+        user_id=owner.id,
+        experiment_id=experiment.id,
+        settings=settings,
+    )
+
+    assert response.status == "succeeded"
+
+    run_id = response.id
+
+    db_session.expire_all()
+
+    stored_run = db_session.get(
+        TrainingRun,
+        run_id,
+    )
+
+    assert stored_run.status == "succeeded"
+
+    assert (
+        stored_run.configuration_snapshot
+        == original_snapshot
+    )
+
+    restored = get_training_run(
+        db=db_session,
+        user_id=owner.id,
+        experiment_id=experiment.id,
+        run_id=run_id,
+    )
+
+    assert restored.model_dump(mode="json") == (
+        response.model_dump(mode="json")
+    )
+
+    histories = restored.selection_result.optimization_results
+
+    assert len(histories) == 1
+
+    history = histories[0]
+
+    assert history.model_name == "logistic_regression"
+
+    assert history.requested_trials == 6
+    assert history.completed_trials == 6
+    assert history.failed_trials == 0
+    assert history.skipped_trials == 0
+
+    assert history.baseline.hyperparameters == (
+        configuration.training.hyperparameters
+        .logistic_regression.model_dump(mode="json")
+    )
+
+    assert (
+        history.best_candidate.mean_score
+        >= history.baseline.mean_score
+    )
+
+    assert (
+        restored.best_cv_score
+        == history.best_candidate.mean_score
+    )
+
+    assert (
+        restored.training_metadata.best_model_hyperparameters
+        == history.best_candidate.hyperparameters
+    )
+
+    # This seeded Iris regression scenario must exercise
+    # persistence of genuinely optimized parameters.
+
+    assert history.best_trial_number is not None
+
+    assert (
+        history.best_candidate.hyperparameters
+        != history.baseline.hyperparameters
+    )
+
+    assert (
+        history.best_candidate.mean_score
+        > history.baseline.mean_score
+    )
+
+    winning_trial = history.trials[
+        history.best_trial_number
+    ]
+
+    assert winning_trial.result == history.best_candidate
+
+    stored_history = stored_run.selection_result[
+        "optimization_results"
+    ][0]
+
+    assert "completed_trials" not in stored_history
+    assert "failed_trials" not in stored_history
+    assert "skipped_trials" not in stored_history
+
+    registered = db_session.scalars(
+        select(RegisteredModel).where(
+            RegisteredModel.training_run_id == run_id
+        )
+    ).one()
+
+    assert registered.version == 1
+
+    assert registered.experiment_id == experiment.id
+
+    assert db_session.get(
+        Experiment,
+        experiment.id,
+    ).last_model_version == 1
+
+    model_detail = get_registered_model(
+        db=db_session,
+        user_id=owner.id,
+        model_id=registered.id,
+    )
+
+    assert model_detail.training_run_id == run_id
+
+    assert (
+        model_detail.configuration_snapshot.model_dump(
+            mode="json"
+        )
+        == original_snapshot
+    )
+
+    assert (
+        model_detail.training_metadata
+        == restored.training_metadata
+    )
+
+    assert (
+        model_detail.evaluation_result
+        == restored.evaluation_result
+    )
+
+    assert (
+        model_detail.environment_metadata
+        == restored.environment_metadata
+    )
+
+    assert "optuna" in model_detail.environment_metadata
+
+    pipeline = load_model_artifact(
+        artifact_filename=registered.artifact_filename,
+        artifact_size_bytes=registered.artifact_size_bytes,
+        artifact_checksum=registered.artifact_checksum,
+        settings=settings,
+    )
+
+    estimator = pipeline.named_steps["model"]
+
+    actual_parameters = estimator.get_params(deep=False)
+
+    for name, value in (
+        history.best_candidate.hyperparameters.items()
+    ):
+        assert actual_parameters[name] == value
+
+    assert (
+        actual_parameters["random_state"]
+        == configuration.training.random_state
+    )
+
+    from app.models.dataset import Dataset
+
+    stored_dataset = db_session.get(
+        Dataset,
+        dataset.id,
+    )
+
+    assert stored_dataset is not None
+
+    dataframe = load_dataset_dataframe(
+        dataset=stored_dataset,
+        settings=settings,
+    )
+
+    prepared = prepare_classification_data(
+        dataframe=dataframe,
+        config=configuration.data_preparation,
+    )
+
+    predictions = pipeline.predict(prepared.X_test)
+
+    evaluation = restored.evaluation_result
+
+    assert len(predictions) == evaluation.sample_count
+
+    assert accuracy_score(
+        prepared.y_test,
+        predictions,
+    ) == pytest.approx(
+        evaluation.metrics.accuracy,
+        abs=1e-12,
+    )
+
+    assert f1_score(
+        prepared.y_test,
+        predictions,
+        average="macro",
+        zero_division=0,
+    ) == pytest.approx(
+        evaluation.metrics.f1_macro,
+        abs=1e-12,
+    )
+
+    expected_matrix = confusion_matrix(
+        prepared.y_test,
+        predictions,
+        labels=list(
+            evaluation.confusion_matrix.labels
+        ),
+    )
+
+    np.testing.assert_array_equal(
+        expected_matrix,
+        evaluation.confusion_matrix.matrix,
+    )
+
+    probabilities = pipeline.predict_proba(
+        prepared.X_test
+    )
+
+    assert probabilities.shape == (
+        len(prepared.X_test),
+        len(registered.class_labels),
+    )
+
+    assert np.isfinite(probabilities).all()
+
+    np.testing.assert_allclose(
+        probabilities.sum(axis=1),
+        1.0,
+        rtol=0,
+        atol=1e-12,
+    )
+
+    assert configuration.model_dump(
+        mode="json"
+    ) == original_snapshot
+
+
+def test_mismatched_estimator_parameters_prevent_registration(
+    db_session,
+    experiment,
+    running_context,
+    training_result,
+    settings,
+):
+    from copy import deepcopy
+
+    from app.services.training_run import TrainingArtifactError
+
+    pipeline = deepcopy(
+        training_result.fitted_pipeline
+    )
+
+    estimator = pipeline.named_steps["model"]
+
+    original_c = estimator.get_params(deep=False)["C"]
+
+    estimator.set_params(
+        C=original_c * 2,
+    )
+
+    inconsistent_result = replace(
+        training_result,
+        fitted_pipeline=pipeline,
+    )
+
+    artifacts_before = set(
+        settings.model_storage_path.glob("*.joblib")
+    )
+
+    with pytest.raises(
+        TrainingArtifactError,
+        match="could not be registered",
+    ):
+        complete_training_run(
+            db=db_session,
+            context=running_context,
+            result=inconsistent_result,
+            settings=settings,
+        )
+
+    db_session.expire_all()
+
+    stored_run = db_session.get(
+        TrainingRun,
+        running_context.run_id,
+    )
+
+    assert stored_run.status == "running"
+
+    count = db_session.scalar(
+        select(func.count())
+        .select_from(RegisteredModel)
+        .where(
+            RegisteredModel.training_run_id
+            == running_context.run_id
+        )
+    )
+
+    assert count == 0
+
+    stored_experiment = db_session.get(
+        Experiment,
+        experiment.id,
+    )
+
+    assert stored_experiment.last_model_version == 0
+
+    artifacts_after = set(
+        settings.model_storage_path.glob("*.joblib")
+    )
+
+    assert artifacts_after == artifacts_before

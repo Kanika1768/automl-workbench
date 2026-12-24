@@ -30,6 +30,7 @@ from sklearn.pipeline import Pipeline
 from app.config import Settings
 
 from app.ml_engine.evaluator import normalize_class_label
+from app.ml_engine.model_registry import build_estimator
 
 from app.utils.model_storage import (
     StoredModelArtifact,
@@ -374,6 +375,65 @@ def extract_model_class_labels(
 # ============================================================
 
 
+def validate_registered_estimator(
+    run: TrainingRun,
+    pipeline: Pipeline,
+) -> None:
+    """Verify that the fitted estimator matches the recorded configuration."""
+
+    configuration = ExperimentConfig.model_validate(
+        run.configuration_snapshot
+    )
+
+    model_name = run.best_model_name
+
+    if model_name not in configuration.training.selected_models:
+        raise InvalidModelRegistrationError(
+            "The winning model is not in the configuration snapshot."
+        )
+
+    actual_hyperparameters = run.training_metadata.get(
+        "best_model_hyperparameters"
+    )
+
+    if not isinstance(actual_hyperparameters, dict):
+        raise InvalidModelRegistrationError(
+            "Winning model hyperparameters are unavailable."
+        )
+
+    training_payload = configuration.training.model_dump()
+
+    training_payload["hyperparameters"][model_name] = (
+        actual_hyperparameters
+    )
+
+    expected_config = type(
+        configuration.training
+    ).model_validate(training_payload)
+
+    expected_estimator = build_estimator(
+        model_name=model_name,
+        config=expected_config,
+    )
+
+    actual_estimator = pipeline.named_steps.get("model")
+
+    if type(actual_estimator) is not type(expected_estimator):
+        raise InvalidModelRegistrationError(
+            "Fitted estimator type does not match "
+            "the winning model."
+        )
+
+    if (
+        actual_estimator.get_params(deep=False)
+        != expected_estimator.get_params(deep=False)
+    ):
+        raise InvalidModelRegistrationError(
+            "Fitted estimator parameters do not match "
+            "the winning configuration."
+        )
+
+
 def register_trained_model(
     db: Session,
     user_id: UUID,
@@ -453,6 +513,13 @@ def register_trained_model(
             "This training run already has "
             "a registered model."
         )
+
+    # Verify the actual estimator against the winning configuration.
+
+    validate_registered_estimator(
+        run=persisted_run,
+        pipeline=pipeline,
+    )
 
     # Extract labels from the actual fitted classifier.
 

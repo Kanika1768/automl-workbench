@@ -1177,3 +1177,464 @@ def test_algorithm_specific_probability_support(
         else:
 
             assert result.probabilities is None
+
+
+# ============================================================
+# Optimized model HTTP lifecycle
+# ============================================================
+
+
+def test_optimized_model_http_lifecycle(
+    client,
+    owner,
+    other_user,
+    uploaded_dataset,
+    db_session,
+    prediction_records,
+):
+    import hashlib
+
+    from io import BytesIO
+    from uuid import UUID
+
+    import joblib
+
+    from sqlalchemy import select
+    from sklearn.linear_model import LogisticRegression
+    from sklearn.utils.validation import check_is_fitted
+
+    from app.models import RegisteredModel
+
+    from app.schemas.training_run import TrainingRunResponse
+
+    from app.schemas.registered_model import (
+        RegisteredModelResponse,
+    )
+
+    headers = owner["headers"]
+
+    configuration = make_configuration(
+        selected_models=["logistic_regression"],
+    )
+
+    configuration["training"]["optimization"] = {
+        "enabled": True,
+        "n_trials": 6,
+        "timeout_seconds": 60,
+    }
+
+    # --------------------------------------------------------
+    # Create the optimized experiment through HTTP.
+    # --------------------------------------------------------
+
+    creation = create_experiment_request(
+        client=client,
+        headers=headers,
+        dataset_id=uploaded_dataset["id"],
+        configuration=configuration,
+        name="Optimized HTTP Lifecycle",
+    )
+
+    assert creation.status_code == 201
+
+    experiment = creation.json()
+
+    experiment_id = experiment["id"]
+
+    original_configuration = experiment["configuration"]
+
+    assert original_configuration["training"][
+        "optimization"
+    ] == configuration["training"]["optimization"]
+
+    # --------------------------------------------------------
+    # Execute real optimization and final training.
+    # --------------------------------------------------------
+
+    training = execute_training_request(
+        client=client,
+        headers=headers,
+        experiment_id=experiment_id,
+    )
+
+    assert training.status_code == 201
+
+    assert_no_cache(training)
+
+    body = training.json()
+
+    # Computed fields belong to the serialized HTTP
+    # representation, not the schema's validation input.
+
+    from copy import deepcopy
+
+    validation_payload = deepcopy(body)
+
+    selection_payload = validation_payload[
+        "selection_result"
+    ]
+
+    for field in (
+        "successful_count",
+        "failed_count",
+        "skipped_count",
+    ):
+        selection_payload.pop(field)
+
+    for history_payload in selection_payload[
+        "optimization_results"
+    ]:
+        for field in (
+            "completed_trials",
+            "failed_trials",
+            "skipped_trials",
+        ):
+            history_payload.pop(field)
+
+    run = TrainingRunResponse.model_validate(
+        validation_payload
+    )
+
+    # Recompute all derived fields and verify the complete
+    # HTTP response, including its serialized counts.
+
+    assert run.model_dump(mode="json") == body
+
+    assert run.status == "succeeded"
+
+    assert body["configuration_snapshot"] == (
+        original_configuration
+    )
+
+    assert len(
+        run.selection_result.optimization_results
+    ) == 1
+
+    history = run.selection_result.optimization_results[0]
+
+    assert history.model_name == "logistic_regression"
+
+    assert history.requested_trials == 6
+    assert history.completed_trials == 6
+    assert history.failed_trials == 0
+    assert history.skipped_trials == 0
+
+    # Exercise a genuinely optimized winner in this
+    # seeded regression scenario.
+
+    assert history.best_trial_number is not None
+
+    assert (
+        history.best_candidate.mean_score
+        > history.baseline.mean_score
+    )
+
+    assert (
+        history.best_candidate.hyperparameters
+        != history.baseline.hyperparameters
+    )
+
+    winning_parameters = (
+        history.best_candidate.hyperparameters
+    )
+
+    assert (
+        run.training_metadata.best_model_hyperparameters
+        == winning_parameters
+    )
+
+    assert (
+        run.best_cv_score
+        == history.best_candidate.mean_score
+    )
+
+    assert "optuna" in run.environment_metadata
+
+    # --------------------------------------------------------
+    # Retrieve the persisted training run.
+    # --------------------------------------------------------
+
+    run_url = (
+        f"/api/v1/experiments/{experiment_id}"
+        f"/runs/{run.id}"
+    )
+
+    retrieved = client.get(
+        run_url,
+        headers=headers,
+    )
+
+    assert retrieved.status_code == 200
+
+    assert retrieved.json() == body
+
+    assert_no_cache(retrieved)
+
+    # --------------------------------------------------------
+    # Retrieve the automatically registered model.
+    # --------------------------------------------------------
+
+    db_session.expire_all()
+
+    registered = db_session.scalars(
+        select(RegisteredModel).where(
+            RegisteredModel.training_run_id == run.id
+        )
+    ).one()
+
+    url = f"{MODEL_PREFIX}/{registered.id}"
+
+    details = client.get(
+        url,
+        headers=headers,
+    )
+
+    assert details.status_code == 200
+
+    assert_no_cache(details)
+
+    model = RegisteredModelResponse.model_validate(
+        details.json()
+    )
+
+    assert model.training_run_id == run.id
+
+    assert model.experiment_id == UUID(experiment_id)
+
+    assert model.version == 1
+
+    assert model.model_name == run.best_model_name
+
+    assert model.best_cv_score == run.best_cv_score
+
+    for field in (
+        "configuration_snapshot",
+        "dataset_checksum",
+        "environment_metadata",
+        "evaluation_result",
+        "training_metadata",
+    ):
+        assert details.json()[field] == body[field]
+
+    # --------------------------------------------------------
+    # Download and verify the actual fitted artifact.
+    # --------------------------------------------------------
+
+    download = client.get(
+        f"{url}/download",
+        headers=headers,
+    )
+
+    assert download.status_code == 200
+
+    assert len(download.content) == (
+        model.artifact_size_bytes
+    )
+
+    assert hashlib.sha256(
+        download.content
+    ).hexdigest() == model.artifact_checksum
+
+    pipeline = joblib.load(
+        BytesIO(download.content)
+    )
+
+    assert list(pipeline.named_steps) == [
+        "preprocessor",
+        "model",
+    ]
+
+    estimator = pipeline.named_steps["model"]
+
+    assert isinstance(
+        estimator,
+        LogisticRegression,
+    )
+
+    check_is_fitted(
+        pipeline.named_steps["preprocessor"]
+    )
+
+    check_is_fitted(estimator)
+
+    actual_parameters = estimator.get_params(
+        deep=False
+    )
+
+    for name, value in winning_parameters.items():
+        assert actual_parameters[name] == value
+
+    assert actual_parameters["random_state"] == (
+        original_configuration["training"]["random_state"]
+    )
+
+    # --------------------------------------------------------
+    # Discover the optimized model's input schema.
+    # --------------------------------------------------------
+
+    schema_response = client.get(
+        f"{url}/schema",
+        headers=headers,
+    )
+
+    assert schema_response.status_code == 200
+
+    schema = ModelInputSchemaResponse.model_validate(
+        schema_response.json()
+    )
+
+    assert schema.model_id == model.id
+
+    assert schema.supports_probabilities is True
+
+    assert schema.class_labels == model.class_labels
+
+    assert_no_cache(schema_response)
+
+    # Calculate expected predictions using the
+    # downloaded artifact independently of HTTP inference.
+
+    dataframe = build_prediction_dataframe(
+        prediction_records,
+        schema,
+    )
+
+    expected_predictions = pipeline.predict(
+        dataframe
+    ).tolist()
+
+    expected_probabilities = pipeline.predict_proba(
+        dataframe
+    )
+
+    np.testing.assert_array_equal(
+        pipeline.classes_,
+        schema.class_labels,
+    )
+
+    # --------------------------------------------------------
+    # Verify single-record inference.
+    # --------------------------------------------------------
+
+    single_response = client.post(
+        f"{url}/predict",
+        headers=headers,
+        json={
+            "features": prediction_records[0],
+        },
+    )
+
+    assert single_response.status_code == 200
+
+    single = PredictionResponse.model_validate(
+        single_response.json()
+    )
+
+    assert single.model_id == model.id
+
+    assert single.result.prediction == (
+        expected_predictions[0]
+    )
+
+    assert single.result.probabilities is not None
+
+    assert [
+        probability.label
+        for probability in single.result.probabilities
+    ] == schema.class_labels
+
+    np.testing.assert_allclose(
+        [
+            probability.probability
+            for probability in single.result.probabilities
+        ],
+        expected_probabilities[0],
+        rtol=1e-12,
+        atol=1e-12,
+    )
+
+    assert_no_cache(single_response)
+
+    # --------------------------------------------------------
+    # Verify batch inference and probability equivalence.
+    # --------------------------------------------------------
+
+    batch_response = client.post(
+        f"{url}/predict/batch",
+        headers=headers,
+        json={
+            "records": prediction_records,
+        },
+    )
+
+    assert batch_response.status_code == 200
+
+    batch = BatchPredictionResponse.model_validate(
+        batch_response.json()
+    )
+
+    assert batch.model_id == model.id
+
+    assert batch.prediction_count == len(
+        prediction_records
+    )
+
+    assert [
+        item.prediction
+        for item in batch.predictions
+    ] == expected_predictions
+
+    for item in batch.predictions:
+
+        assert item.probabilities is not None
+
+        assert [
+            probability.label
+            for probability in item.probabilities
+        ] == schema.class_labels
+
+    actual_probabilities = [
+        [
+            probability.probability
+            for probability in item.probabilities
+        ]
+        for item in batch.predictions
+    ]
+
+    np.testing.assert_allclose(
+        actual_probabilities,
+        expected_probabilities,
+        rtol=1e-12,
+        atol=1e-12,
+    )
+
+    assert_no_cache(batch_response)
+
+    # --------------------------------------------------------
+    # Preserve ownership protections for optimized models.
+    # --------------------------------------------------------
+
+    foreign_headers = other_user["headers"]
+
+    for protected_url in (
+        run_url,
+        url,
+        f"{url}/download",
+        f"{url}/schema",
+    ):
+        denied = client.get(
+            protected_url,
+            headers=foreign_headers,
+        )
+
+        assert denied.status_code == 404
+
+    denied_prediction = client.post(
+        f"{url}/predict",
+        headers=foreign_headers,
+        json={
+            "features": prediction_records[0],
+        },
+    )
+
+    assert denied_prediction.status_code == 404

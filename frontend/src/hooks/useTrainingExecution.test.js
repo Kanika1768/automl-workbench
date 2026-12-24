@@ -678,3 +678,121 @@ describe('useTrainingExecution', () => {
     })
   })
 })
+
+
+// ============================================================
+// Optimization-aware execution requests
+// ============================================================
+
+describe('Optimization-aware training execution', () => {
+  it('forwards the search budget with the abort signal', async () => {
+    executeTrainingRun.mockResolvedValue(
+      SUCCESSFUL_RUN,
+    )
+
+    const { result } = renderExecution()
+
+    await act(async () => {
+      await result.current.startTraining({
+        searchBudgetSeconds: 180,
+      })
+    })
+
+    expect(executeTrainingRun)
+      .toHaveBeenCalledExactlyOnceWith(
+        EXPERIMENT_ID,
+        {
+          signal: expect.any(AbortSignal),
+          searchBudgetSeconds: 180,
+        },
+      )
+
+    expect(
+      result.current.isTrainingSuccessful,
+    ).toBe(true)
+  })
+
+  it('preserves duplicate submission protection during optimization', async () => {
+    const deferred = createDeferred()
+
+    executeTrainingRun.mockReturnValue(
+      deferred.promise,
+    )
+
+    const { result } = renderExecution()
+
+    let firstRequest
+    let secondRequest
+
+    act(() => {
+      firstRequest = result.current.startTraining({
+        searchBudgetSeconds: 300,
+      })
+
+      secondRequest = result.current.startTraining({
+        searchBudgetSeconds: 600,
+      })
+    })
+
+    expect(executeTrainingRun)
+      .toHaveBeenCalledExactlyOnceWith(
+        EXPERIMENT_ID,
+        {
+          signal: expect.any(AbortSignal),
+          searchBudgetSeconds: 300,
+        },
+      )
+
+    await expect(secondRequest)
+      .resolves.toBeNull()
+
+    await act(async () => {
+      deferred.resolve(SUCCESSFUL_RUN)
+      await firstRequest
+    })
+
+    expect(
+      result.current.isTrainingSuccessful,
+    ).toBe(true)
+  })
+
+  it('requires history recovery after an optimized request times out', async () => {
+    executeTrainingRun.mockRejectedValue({
+      isAxiosError: true,
+      code: 'ECONNABORTED',
+      message: 'Training request timed out.',
+    })
+
+    const { result } = renderExecution()
+
+    await act(async () => {
+      await result.current.startTraining({
+        searchBudgetSeconds: 600,
+      })
+    })
+
+    expect(
+      result.current.isUncertain,
+    ).toBe(true)
+
+    expect(
+      result.current.requiresHistoryCheck,
+    ).toBe(true)
+
+    expect(
+      result.current.canStartTraining,
+    ).toBe(false)
+
+    expect(result.current.error)
+      .toContain('Check training history')
+
+    await act(async () => {
+      await result.current.startTraining({
+        searchBudgetSeconds: 600,
+      })
+    })
+
+    expect(executeTrainingRun)
+      .toHaveBeenCalledTimes(1)
+  })
+})

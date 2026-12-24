@@ -89,7 +89,9 @@ export function useTrainingExecution(experimentId) {
     }
   }, [])
 
-  async function startTraining() {
+  async function startTraining({
+    searchBudgetSeconds = 0,
+  } = {}) {
     if (
       submissionLockRef.current ||
       recoveryRequiredRef.current
@@ -123,6 +125,9 @@ export function useTrainingExecution(experimentId) {
         experimentId,
         {
           signal: controller.signal,
+          ...(searchBudgetSeconds !== 0
+            ? { searchBudgetSeconds }
+            : {}),
         },
       )
 

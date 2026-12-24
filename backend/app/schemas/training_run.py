@@ -202,6 +202,157 @@ class CandidateResultResponse(TrainingResponseBase):
 
 
 # ============================================================
+# Hyperparameter optimization results
+# ============================================================
+
+
+class OptimizationTrialResponse(TrainingResponseBase):
+    """Cross-validation diagnostics for one optimization trial."""
+
+    trial_number: int = Field(
+        strict=True,
+        ge=0,
+        le=29,
+    )
+
+    result: CandidateResultResponse
+
+
+class ModelOptimizationResponse(TrainingResponseBase):
+    """Complete optimization history for one algorithm."""
+
+    model_name: ModelName
+
+    baseline: CandidateResultResponse
+
+    trials: tuple[OptimizationTrialResponse, ...] = Field(
+        max_length=30,
+    )
+
+    best_candidate: CandidateResultResponse
+
+    best_trial_number: int | None = Field(
+        strict=True,
+        ge=0,
+        le=29,
+    )
+
+    requested_trials: int = Field(
+        strict=True,
+        ge=1,
+        le=30,
+    )
+
+    timeout_seconds: int = Field(
+        strict=True,
+        ge=10,
+        le=120,
+    )
+
+    duration_seconds: DurationSeconds
+
+    @computed_field
+    @property
+    def completed_trials(self) -> int:
+        return sum(
+            trial.result.status == "success"
+            for trial in self.trials
+        )
+
+    @computed_field
+    @property
+    def failed_trials(self) -> int:
+        return sum(
+            trial.result.status == "failed"
+            for trial in self.trials
+        )
+
+    @computed_field
+    @property
+    def skipped_trials(self) -> int:
+        return sum(
+            trial.result.status == "skipped"
+            for trial in self.trials
+        )
+
+    @model_validator(mode="after")
+    def validate_optimization_result(self):
+        """Validate trial history and winning configuration."""
+
+        if len(self.trials) > self.requested_trials:
+            raise ValueError(
+                "Trial count exceeds the optimization budget."
+            )
+
+        trial_numbers = tuple(
+            trial.trial_number
+            for trial in self.trials
+        )
+
+        if trial_numbers != tuple(range(len(self.trials))):
+            raise ValueError(
+                "Optimization trial numbers must be consecutive."
+            )
+
+        candidates = (
+            self.baseline,
+            *(trial.result for trial in self.trials),
+        )
+
+        for candidate in candidates:
+
+            if candidate.model_name != self.model_name:
+                raise ValueError(
+                    "Optimization candidate model is inconsistent."
+                )
+
+            if (
+                candidate.selection_metric
+                != self.baseline.selection_metric
+            ):
+                raise ValueError(
+                    "Optimization selection metric is inconsistent."
+                )
+
+        successful = [
+            (index, candidate)
+            for index, candidate in enumerate(candidates)
+            if candidate.status == "success"
+        ]
+
+        if successful:
+            best_index, expected_candidate = min(
+                successful,
+                key=lambda item: (
+                    -item[1].mean_score,
+                    item[1].std_score,
+                ),
+            )
+
+            expected_trial_number = (
+                best_index - 1
+                if best_index > 0
+                else None
+            )
+
+        else:
+            expected_candidate = self.baseline
+            expected_trial_number = None
+
+        if self.best_candidate != expected_candidate:
+            raise ValueError(
+                "Optimization winner does not match trial results."
+            )
+
+        if self.best_trial_number != expected_trial_number:
+            raise ValueError(
+                "Winning optimization trial number is inconsistent."
+            )
+
+        return self
+
+
+# ============================================================
 # Automated model selection results
 # ============================================================
 
@@ -239,6 +390,13 @@ class ModelSelectionResponse(TrainingResponseBase):
     best_model_name: ModelName | None
 
     total_duration_seconds: DurationSeconds
+
+    optimization_results: tuple[
+        ModelOptimizationResponse, ...
+    ] = Field(
+        default=(),
+        max_length=5,
+    )
 
     @computed_field
     @property
@@ -296,6 +454,56 @@ class ModelSelectionResponse(TrainingResponseBase):
                         "Candidate fold count does not "
                         "match the configured CV splits."
                     )
+
+        if self.optimization_results:
+
+            optimization_names = [
+                history.model_name
+                for history in self.optimization_results
+            ]
+
+            if optimization_names != candidate_names:
+                raise ValueError(
+                    "Optimization histories must match "
+                    "the selected candidate models."
+                )
+
+            for candidate, history in zip(
+                self.candidates,
+                self.optimization_results,
+            ):
+
+                if candidate != history.best_candidate:
+                    raise ValueError(
+                        "Candidate does not match the "
+                        "optimization winner."
+                    )
+
+                evaluated_candidates = (
+                    history.baseline,
+                    *(trial.result for trial in history.trials),
+                )
+
+                for evaluated in evaluated_candidates:
+
+                    if (
+                        evaluated.selection_metric
+                        != self.selection_metric
+                    ):
+                        raise ValueError(
+                            "Optimization metric does not match "
+                            "the selection metric."
+                        )
+
+                    if (
+                        evaluated.status == "success"
+                        and len(evaluated.fold_scores)
+                        != self.n_splits
+                    ):
+                        raise ValueError(
+                            "Optimization fold count does not "
+                            "match configured CV splits."
+                        )
 
         successful_candidates = [
             candidate
@@ -1191,21 +1399,93 @@ class TrainingRunResponse(TrainingRunSummaryResponse):
                     "the configuration snapshot."
                 )
 
-            for candidate in selection.candidates:
+            optimization_config = training_config.optimization
 
-                expected_hyperparameters = getattr(
-                    training_config.hyperparameters,
-                    candidate.model_name,
-                ).model_dump(mode="json")
+            if optimization_config.enabled:
 
-                if (
-                    candidate.hyperparameters
-                    != expected_hyperparameters
-                ):
+                if not selection.optimization_results:
                     raise ValueError(
-                        "Candidate hyperparameters do not "
-                        "match the configuration snapshot."
+                        "Optimized runs require optimization history."
                     )
+
+                for history in selection.optimization_results:
+
+                    parameter_schema = getattr(
+                        training_config.hyperparameters,
+                        history.model_name,
+                    )
+
+                    expected_hyperparameters = (
+                        parameter_schema.model_dump(mode="json")
+                    )
+
+                    if (
+                        history.baseline.hyperparameters
+                        != expected_hyperparameters
+                    ):
+                        raise ValueError(
+                            "Baseline hyperparameters do not "
+                            "match the configuration snapshot."
+                        )
+
+                    if (
+                        history.requested_trials
+                        != optimization_config.n_trials
+                    ):
+                        raise ValueError(
+                            "Optimization trial budget does not "
+                            "match the configuration snapshot."
+                        )
+
+                    if (
+                        history.timeout_seconds
+                        != optimization_config.timeout_seconds
+                    ):
+                        raise ValueError(
+                            "Optimization timeout does not "
+                            "match the configuration snapshot."
+                        )
+
+                    for trial in history.trials:
+
+                        parameters = trial.result.hyperparameters
+
+                        validated_parameters = type(
+                            parameter_schema
+                        ).model_validate(parameters)
+
+                        if (
+                            validated_parameters.model_dump(mode="json")
+                            != parameters
+                        ):
+                            raise ValueError(
+                                "Optimization trial hyperparameters "
+                                "must contain a complete configuration."
+                            )
+
+            else:
+
+                if selection.optimization_results:
+                    raise ValueError(
+                        "Standard runs cannot contain "
+                        "optimization history."
+                    )
+
+                for candidate in selection.candidates:
+
+                    expected_hyperparameters = getattr(
+                        training_config.hyperparameters,
+                        candidate.model_name,
+                    ).model_dump(mode="json")
+
+                    if (
+                        candidate.hyperparameters
+                        != expected_hyperparameters
+                    ):
+                        raise ValueError(
+                            "Candidate hyperparameters do not "
+                            "match the configuration snapshot."
+                        )
 
         # Validate the final successful result.
 

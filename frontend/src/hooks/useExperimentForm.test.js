@@ -2592,3 +2592,204 @@ describe('useExperimentForm dataset navigation preservation', () => {
       .toBe(previousSteps)
   })
 })
+
+
+// ============================================================
+// Hyperparameter optimization
+// ============================================================
+
+describe('useExperimentForm optimization', () => {
+  it('initializes standard training by default', () => {
+    const { result } = renderExperimentForm()
+
+    expect(
+      getTraining(result).optimization,
+    ).toEqual({
+      enabled: false,
+      n_trials: 15,
+      timeout_seconds: 60,
+    })
+  })
+
+  it('preserves batched optimization updates without mutation', () => {
+    const { result } = renderExperimentForm()
+
+    const previousTraining = getTraining(result)
+
+    const previousOptimization =
+      previousTraining.optimization
+
+    const previousPreparation =
+      getPreparation(result)
+
+    act(() => {
+      result.current.setOptimizationField(
+        'enabled',
+        true,
+      )
+
+      result.current.setOptimizationField(
+        'n_trials',
+        20,
+      )
+
+      result.current.setOptimizationField(
+        'timeout_seconds',
+        90,
+      )
+    })
+
+    expect(
+      getTraining(result).optimization,
+    ).toEqual({
+      enabled: true,
+      n_trials: 20,
+      timeout_seconds: 90,
+    })
+
+    expect(previousOptimization).toEqual({
+      enabled: false,
+      n_trials: 15,
+      timeout_seconds: 60,
+    })
+
+    expect(
+      getTraining(result).hyperparameters,
+    ).toBe(previousTraining.hyperparameters)
+
+    expect(
+      getPreparation(result),
+    ).toBe(previousPreparation)
+
+    expect(result.current.isDirty).toBe(true)
+  })
+
+  it('rejects unsupported optimization fields', () => {
+    const { result } = renderExperimentForm()
+
+    expect(() => {
+      result.current.setOptimizationField(
+        'unsupported_option',
+        true,
+      )
+    }).toThrow(TypeError)
+  })
+
+  it('validates optimization settings before submission', () => {
+    const { result } = renderExperimentForm()
+
+    completeValidForm(result)
+
+    act(() => {
+      result.current.setOptimizationField(
+        'enabled',
+        true,
+      )
+
+      result.current.setOptimizationField(
+        'n_trials',
+        31,
+      )
+    })
+
+    expect(result.current.isFormValid).toBe(false)
+
+    expect(() => {
+      result.current.buildPayload()
+    }).toThrow(ExperimentValidationError)
+
+    act(() => {
+      result.current.setOptimizationField(
+        'n_trials',
+        15,
+      )
+    })
+
+    expect(result.current.isFormValid).toBe(true)
+
+    expect(
+      result.current.buildPayload()
+        .configuration.training.optimization,
+    ).toEqual({
+      enabled: true,
+      n_trials: 15,
+      timeout_seconds: 60,
+    })
+  })
+
+  it('normalizes historical experiments without marking them dirty', () => {
+    const experiment = makeExperiment()
+
+    delete experiment.configuration
+      .training.optimization
+
+    const original = structuredClone(experiment)
+
+    const { result } = renderExperimentForm({
+      initialExperiment: experiment,
+    })
+
+    expect(
+      getTraining(result).optimization,
+    ).toEqual({
+      enabled: false,
+      n_trials: 15,
+      timeout_seconds: 60,
+    })
+
+    expect(result.current.isDirty).toBe(false)
+
+    expect(experiment).toEqual(original)
+  })
+
+  it('preserves saved optimization settings and restores them on reset', () => {
+    const experiment = makeExperiment()
+
+    experiment.configuration.training.optimization = {
+      enabled: true,
+      n_trials: 10,
+      timeout_seconds: 90,
+    }
+
+    const original = structuredClone(experiment)
+
+    const { result } = renderExperimentForm({
+      initialExperiment: experiment,
+    })
+
+    expect(
+      getTraining(result).optimization,
+    ).toEqual({
+      enabled: true,
+      n_trials: 10,
+      timeout_seconds: 90,
+    })
+
+    expect(result.current.isDirty).toBe(false)
+
+    act(() => {
+      result.current.setOptimizationField(
+        'n_trials',
+        25,
+      )
+    })
+
+    expect(result.current.isDirty).toBe(true)
+
+    act(() => {
+      result.current.resetForm()
+    })
+
+    expect(
+      getTraining(result).optimization,
+    ).toEqual({
+      enabled: true,
+      n_trials: 10,
+      timeout_seconds: 90,
+    })
+
+    expect(result.current.isDirty).toBe(false)
+
+    expect(experiment).toEqual(original)
+  })
+})

@@ -691,6 +691,62 @@ export function validateDataPreparationConfig(
 }
 
 
+export function validateOptimizationConfig(config) {
+  const errors = {}
+
+  const path = 'configuration.training.optimization'
+
+  // Historical configurations may omit optimization.
+  if (config === undefined) {
+    return errors
+  }
+
+  if (
+    !validateObject(
+      config,
+      path,
+      [
+        'enabled',
+        'n_trials',
+        'timeout_seconds',
+      ],
+      errors,
+    )
+  ) {
+    return errors
+  }
+
+  if (typeof config.enabled !== 'boolean') {
+    errors[`${path}.enabled`] =
+      'Optimization must be enabled or disabled.'
+  }
+
+  if (
+    !isIntegerInRange(
+      config.n_trials,
+      EXPERIMENT_LIMITS.optimizationTrialsMin,
+      EXPERIMENT_LIMITS.optimizationTrialsMax,
+    )
+  ) {
+    errors[`${path}.n_trials`] =
+      'Trials per model must be an integer between 1 and 30.'
+  }
+
+  if (
+    !isIntegerInRange(
+      config.timeout_seconds,
+      EXPERIMENT_LIMITS.optimizationTimeoutMin,
+      EXPERIMENT_LIMITS.optimizationTimeoutMax,
+    )
+  ) {
+    errors[`${path}.timeout_seconds`] =
+      'Search timeout must be an integer between 10 and 120 seconds.'
+  }
+
+  return errors
+}
+
+
 export function validateTrainingConfig(config) {
   const errors = {}
 
@@ -706,6 +762,7 @@ export function validateTrainingConfig(config) {
         'random_state',
         'cross_validation',
         'hyperparameters',
+        'optimization',
       ],
       errors,
     )
@@ -721,6 +778,9 @@ export function validateTrainingConfig(config) {
     ...validateEvaluationConfig(config),
     ...validateHyperparameters(
       config.hyperparameters,
+    ),
+    ...validateOptimizationConfig(
+      config.optimization,
     ),
   }
 }

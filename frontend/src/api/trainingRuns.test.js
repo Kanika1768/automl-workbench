@@ -14,6 +14,9 @@ import {
   MAX_TRAINING_RUN_PAGE_SIZE,
   MAX_TRAINING_RUN_OFFSET,
   TRAINING_RUN_TIMEOUT,
+  MAX_TRAINING_SEARCH_BUDGET_SECONDS,
+  MAX_TRAINING_RUN_TIMEOUT,
+  getTrainingRunTimeout,
   executeTrainingRun,
   listTrainingRuns,
   getTrainingRun,
@@ -431,4 +434,123 @@ describe('training run identifier validation', () => {
       expect(apiClient.get).not.toHaveBeenCalled()
     },
   )
+})
+
+
+// ============================================================
+// Configuration-aware training timeout
+// ============================================================
+
+describe('getTrainingRunTimeout', () => {
+  it('preserves the standard training timeout', () => {
+    expect(getTrainingRunTimeout()).toBe(600_000)
+    expect(getTrainingRunTimeout(0)).toBe(600_000)
+  })
+
+  it.each([
+    [60, 660_000],
+    [180, 780_000],
+    [300, 900_000],
+    [600, 1_200_000],
+  ])(
+    'includes a search budget of %i seconds',
+    (searchBudgetSeconds, expectedTimeout) => {
+      expect(
+        getTrainingRunTimeout(searchBudgetSeconds),
+      ).toBe(expectedTimeout)
+    },
+  )
+
+  it('enforces the maximum supported timeout', () => {
+    expect(
+      MAX_TRAINING_SEARCH_BUDGET_SECONDS,
+    ).toBe(600)
+
+    expect(
+      MAX_TRAINING_RUN_TIMEOUT,
+    ).toBe(1_200_000)
+
+    expect(
+      getTrainingRunTimeout(
+        MAX_TRAINING_SEARCH_BUDGET_SECONDS,
+      ),
+    ).toBe(MAX_TRAINING_RUN_TIMEOUT)
+  })
+
+  it.each([
+    -1,
+    601,
+    1.5,
+    '60',
+    true,
+    null,
+    NaN,
+    Infinity,
+  ])(
+    'rejects an invalid search budget %j',
+    (searchBudgetSeconds) => {
+      expect(() =>
+        getTrainingRunTimeout(searchBudgetSeconds),
+      ).toThrow(RangeError)
+    },
+  )
+})
+
+describe('optimized training request timeout', () => {
+  it('extends the request timeout without changing the request body', async () => {
+    const controller = new AbortController()
+
+    apiClient.post.mockResolvedValue({
+      data: SUCCESSFUL_RUN,
+    })
+
+    const result = await executeTrainingRun(
+      EXPERIMENT_ID,
+      {
+        signal: controller.signal,
+        searchBudgetSeconds: 180,
+      },
+    )
+
+    expect(apiClient.post)
+      .toHaveBeenCalledExactlyOnceWith(
+        RUNS_PATH,
+        undefined,
+        {
+          signal: controller.signal,
+          timeout: 780_000,
+        },
+      )
+
+    expect(result).toEqual(SUCCESSFUL_RUN)
+  })
+
+  it('rejects invalid search budgets before submitting a request', async () => {
+    await expect(
+      executeTrainingRun(EXPERIMENT_ID, {
+        searchBudgetSeconds: 601,
+      }),
+    ).rejects.toThrow(RangeError)
+
+    expect(apiClient.post)
+      .not.toHaveBeenCalled()
+  })
+
+  it('does not resubmit optimized training after a request timeout', async () => {
+    const error = {
+      isAxiosError: true,
+      code: 'ECONNABORTED',
+    }
+
+    apiClient.post.mockRejectedValue(error)
+
+    await expect(
+      executeTrainingRun(EXPERIMENT_ID, {
+        searchBudgetSeconds: 300,
+      }),
+    ).rejects.toBe(error)
+
+    expect(apiClient.post)
+      .toHaveBeenCalledTimes(1)
+  })
 })

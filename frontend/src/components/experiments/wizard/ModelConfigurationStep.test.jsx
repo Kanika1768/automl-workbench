@@ -1375,3 +1375,228 @@ describe('ModelConfigurationStep disabled state', () => {
     ).toBe(15)
   })
 })
+
+
+// ============================================================
+// Hyperparameter optimization
+// ============================================================
+
+describe('Hyperparameter optimization controls', () => {
+  const OPTIMIZATION_PATH =
+    `${TRAINING_PATH}.optimization`
+
+  function getOptimizationCheckbox() {
+    return screen.getByRole('checkbox', {
+      name: 'Enable automatic hyperparameter optimization',
+    })
+  }
+
+  function expectOptimizationOverview(label, value) {
+    const overview = screen.getByLabelText(
+      'Optimization search overview',
+    )
+
+    const term = within(overview).getByText(
+      label,
+      { exact: true },
+    )
+
+    expect(term.nextElementSibling)
+      .toHaveTextContent(String(value))
+  }
+
+  it('displays standard training with default search settings', () => {
+    renderConfiguration()
+
+    expect(getOptimizationCheckbox())
+      .not.toBeChecked()
+
+    expect(
+      getNumericField('Trials per algorithm'),
+    ).toHaveValue(15)
+
+    expect(
+      getNumericField('Search timeout (seconds)'),
+    ).toHaveValue(60)
+
+    expectOptimizationOverview(
+      'Training strategy',
+      'Standard',
+    )
+
+    expectOptimizationOverview(
+      'Maximum additional trials',
+      0,
+    )
+  })
+
+  it('forwards optimization changes with the correct value types', () => {
+    const onOptimizationChange = vi.fn()
+
+    renderConfiguration({
+      onOptimizationChange,
+    })
+
+    fireEvent.click(getOptimizationCheckbox())
+
+    changeNumericField(
+      'Trials per algorithm',
+      20,
+    )
+
+    changeNumericField(
+      'Search timeout (seconds)',
+      90,
+    )
+
+    expect(onOptimizationChange.mock.calls)
+      .toEqual([
+        ['enabled', true],
+        ['n_trials', 20],
+        ['timeout_seconds', 90],
+      ])
+  })
+
+  it('calculates the search budget from selected algorithms', () => {
+    const form = makeForm([
+      'logistic_regression',
+      'random_forest',
+    ])
+
+    form.configuration.training.optimization = {
+      enabled: true,
+      n_trials: 10,
+      timeout_seconds: 60,
+    }
+
+    renderConfiguration({ form })
+
+    expect(getOptimizationCheckbox())
+      .toBeChecked()
+
+    expectOptimizationOverview(
+      'Training strategy',
+      'Optimized',
+    )
+
+    expectOptimizationOverview(
+      'Maximum additional trials',
+      20,
+    )
+
+    expect(
+      screen.getByText(
+        /Optimization does not guarantee improved performance on unseen data/i,
+      ),
+    ).toBeInTheDocument()
+
+    expect(getAlgorithmSelector())
+      .toBeEnabled()
+  })
+
+  it('preserves empty and out-of-range values for validation', () => {
+    const onOptimizationChange = vi.fn()
+
+    renderConfiguration({
+      onOptimizationChange,
+    })
+
+    changeNumericField(
+      'Trials per algorithm',
+      '',
+    )
+
+    changeNumericField(
+      'Search timeout (seconds)',
+      121,
+    )
+
+    expect(onOptimizationChange.mock.calls)
+      .toEqual([
+        ['n_trials', ''],
+        ['timeout_seconds', 121],
+      ])
+  })
+
+  it('keeps invalid search settings editable in standard mode', () => {
+    const form = makeForm()
+
+    form.configuration.training.optimization
+      .n_trials = 31
+
+    renderConfiguration({
+      form,
+      errors: {
+        [`${OPTIMIZATION_PATH}.n_trials`]:
+          'Trials must be between 1 and 30.',
+      },
+    })
+
+    const field = getNumericField(
+      'Trials per algorithm',
+    )
+
+    expect(getOptimizationCheckbox())
+      .not.toBeChecked()
+
+    expect(field).toBeEnabled()
+    expect(field).toHaveValue(31)
+
+    expect(field).toHaveAttribute(
+      'aria-invalid',
+      'true',
+    )
+
+    expect(
+      screen.getByText(
+        'Trials must be between 1 and 30.',
+      ),
+    ).toBeInTheDocument()
+  })
+
+  it('disables optimization controls when the wizard is disabled', () => {
+    const onOptimizationChange = vi.fn()
+
+    renderConfiguration({
+      disabled: true,
+      onOptimizationChange,
+    })
+
+    expect(getOptimizationCheckbox())
+      .toBeDisabled()
+
+    expect(
+      getNumericField('Trials per algorithm'),
+    ).toBeDisabled()
+
+    expect(
+      getNumericField('Search timeout (seconds)'),
+    ).toBeDisabled()
+
+    expect(onOptimizationChange)
+      .not.toHaveBeenCalled()
+  })
+
+  it('displays default settings for historical configurations', () => {
+    const form = makeForm()
+
+    delete form.configuration.training.optimization
+
+    renderConfiguration({ form })
+
+    expect(getOptimizationCheckbox())
+      .not.toBeChecked()
+
+    expect(
+      getNumericField('Trials per algorithm'),
+    ).toHaveValue(15)
+
+    expect(
+      getNumericField('Search timeout (seconds)'),
+    ).toHaveValue(60)
+
+    expect(
+      form.configuration.training.optimization,
+    ).toBeUndefined()
+  })
+})

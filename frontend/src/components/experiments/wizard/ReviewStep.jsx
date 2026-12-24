@@ -585,8 +585,8 @@ export function ReviewStep({
           <p className="text-sm leading-relaxed text-text-secondary">
             Review the feature selection,
             preprocessing, data split, evaluation
-            strategy and selected model
-            hyperparameters.
+            strategy, model hyperparameters and
+            optimization settings.
           </p>
         </div>
 

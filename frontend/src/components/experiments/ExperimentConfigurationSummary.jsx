@@ -19,6 +19,7 @@ import {
 
 import {
   EXPERIMENT_LIMITS,
+  createDefaultOptimizationConfig,
   HYPERPARAMETER_DEFINITIONS,
   NUMERICAL_IMPUTATION_OPTIONS,
   CATEGORICAL_IMPUTATION_OPTIONS,
@@ -422,6 +423,113 @@ function ModelHyperparameterSummary({
 
 
 // ============================================================
+// Optimization configuration summary
+// ============================================================
+
+function OptimizationSummary({
+  training,
+  selectedModels,
+}) {
+  const optimization =
+    training?.optimization === undefined && training
+      ? createDefaultOptimizationConfig()
+      : training?.optimization
+
+  const enabled = optimization?.enabled
+
+  const trials = optimization?.n_trials
+
+  const timeout = optimization?.timeout_seconds
+
+  const validTrials =
+    Number.isInteger(trials) &&
+    trials >= EXPERIMENT_LIMITS.optimizationTrialsMin &&
+    trials <= EXPERIMENT_LIMITS.optimizationTrialsMax
+
+  const validTimeout =
+    Number.isInteger(timeout) &&
+    timeout >= EXPERIMENT_LIMITS.optimizationTimeoutMin &&
+    timeout <= EXPERIMENT_LIMITS.optimizationTimeoutMax
+
+  const validModels =
+    Array.isArray(training?.selected_models) &&
+    selectedModels.length >= EXPERIMENT_LIMITS.selectedModelsMin &&
+    selectedModels.length <= EXPERIMENT_LIMITS.selectedModelsMax &&
+    new Set(selectedModels).size ===
+      selectedModels.length &&
+    selectedModels.every(
+      (modelName) =>
+        typeof modelName === 'string' &&
+        Object.hasOwn(
+          HYPERPARAMETER_DEFINITIONS,
+          modelName,
+        ),
+    )
+
+  const maximumTrials =
+    enabled === false
+      ? 0
+      : enabled === true &&
+          validTrials &&
+          validModels
+        ? selectedModels.length * trials
+        : null
+
+  return (
+    <div className="min-w-0 space-y-4 rounded-lg border border-border bg-background p-4">
+      <dl
+        aria-label="Optimization configuration summary"
+        className="grid grid-cols-1 gap-5 sm:grid-cols-2"
+      >
+        <ConfigurationField label="Training strategy">
+          {enabled === true
+            ? 'Optimized'
+            : enabled === false
+              ? 'Standard'
+              : '—'}
+        </ConfigurationField>
+
+        <ConfigurationField label="Trials per algorithm">
+          {validTrials
+            ? formatNumber(trials)
+            : '—'}
+        </ConfigurationField>
+
+        <ConfigurationField label="Search timeout per algorithm">
+          {validTimeout
+            ? `${formatNumber(timeout)} seconds`
+            : '—'}
+        </ConfigurationField>
+
+        <ConfigurationField label="Maximum additional trials">
+          {maximumTrials === null
+            ? '—'
+            : formatNumber(maximumTrials)}
+        </ConfigurationField>
+      </dl>
+
+      {enabled === true && (
+        <p className="border-t border-border pt-3 text-xs leading-relaxed text-text-secondary">
+          Search timeouts are soft limits checked
+          between trials. Baseline evaluation and
+          final model fitting are not included in
+          the search timeout.
+        </p>
+      )}
+
+      {enabled === false && (
+        <p className="border-t border-border pt-3 text-xs leading-relaxed text-text-secondary">
+          Automatic hyperparameter optimization is
+          disabled. Each selected algorithm uses
+          its configured hyperparameters.
+        </p>
+      )}
+    </div>
+  )
+}
+
+
+// ============================================================
 // Model configuration summary
 // ============================================================
 
@@ -436,40 +544,53 @@ function ModelConfigurationSummary({
   return (
     <SummaryCard
       title="Model configuration"
-      description="Selected classification algorithms and their configured hyperparameters."
+      description="Selected classification algorithms, configured hyperparameters and optimization settings."
       icon={BrainCircuit}
       className="min-w-0 xl:col-span-2"
     >
-      {selectedModels.length === 0 ? (
-        <p className="text-sm text-text-secondary">
-          No selected algorithms available.
-        </p>
-      ) : (
-        <div className="space-y-4">
-          <p className="text-sm text-text-secondary">
-            {formatNumber(selectedModels.length)}
-            {selectedModels.length === 1
-              ? ' algorithm selected'
-              : ' algorithms selected'}
-          </p>
+      <div className="space-y-5">
+        <OptimizationSummary
+          training={training}
+          selectedModels={selectedModels}
+        />
 
-          <div className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-2">
-            {selectedModels.map(
-              (modelName, index) => (
-                <ModelHyperparameterSummary
-                  key={`${modelName}-${index}`}
-                  modelName={modelName}
-                  hyperparameters={
-                    training.hyperparameters?.[
-                      modelName
-                    ]
-                  }
-                />
-              ),
+        {selectedModels.length === 0 ? (
+          <p className="text-sm text-text-secondary">
+            No selected algorithms available.
+          </p>
+        ) : (
+          <div className="space-y-4">
+            <p className="text-sm text-text-secondary">
+              {formatNumber(selectedModels.length)}
+              {selectedModels.length === 1
+                ? ' algorithm selected'
+                : ' algorithms selected'}
+            </p>
+
+            {training?.optimization?.enabled === true && (
+              <p className="text-sm font-medium text-text-primary">
+                Configured baseline hyperparameters
+              </p>
             )}
+
+            <div className="grid min-w-0 grid-cols-1 gap-4 xl:grid-cols-2">
+              {selectedModels.map(
+                (modelName, index) => (
+                  <ModelHyperparameterSummary
+                    key={`${modelName}-${index}`}
+                    modelName={modelName}
+                    hyperparameters={
+                      training.hyperparameters?.[
+                        modelName
+                      ]
+                    }
+                  />
+                ),
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </SummaryCard>
   )
 }

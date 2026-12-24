@@ -894,6 +894,12 @@ def test_experiment_creation_applies_configuration_defaults(
 
     assert len(body["training"]["selected_models"]) == 5
 
+    assert body["training"]["optimization"] == {
+        "enabled": False,
+        "n_trials": 15,
+        "timeout_seconds": 60,
+    }
+
 
 def test_experiment_response_hides_internal_fields(
     experiment,
@@ -1807,6 +1813,7 @@ def test_training_run_records_environment_metadata(
     required_keys = {
         "python",
         "scikit_learn",
+        "optuna",
         "pandas",
         "numpy",
         "scipy",
@@ -2641,3 +2648,178 @@ def test_api_recovers_after_temporary_service_failure(
     assert recovery.json() == experiment
 
     assert_no_cache(recovery)
+
+
+# ============================================================
+# Hyperparameter optimization API contracts
+# ============================================================
+
+
+@pytest.mark.parametrize(
+    "optimization",
+    [
+        {"enabled": "true"},
+        {"enabled": 1},
+        {"n_trials": 0},
+        {"n_trials": 31},
+        {"n_trials": 2.5},
+        {"n_trials": "10"},
+        {"n_trials": True},
+        {"timeout_seconds": 9},
+        {"timeout_seconds": 121},
+        {"timeout_seconds": "60"},
+        {"timeout_seconds": 60.5},
+        {"unsupported_option": True},
+        None,
+    ],
+)
+def test_invalid_optimization_configuration_rejected(
+    client,
+    owner,
+    uploaded_dataset,
+    db_session,
+    optimization,
+):
+    configuration = make_configuration()
+
+    configuration["training"]["optimization"] = (
+        optimization
+    )
+
+    response = create_experiment_request(
+        client=client,
+        headers=owner["headers"],
+        dataset_id=uploaded_dataset["id"],
+        configuration=configuration,
+    )
+
+    assert_error_response(
+        response,
+        422,
+        "Invalid request data.",
+    )
+
+    count = db_session.scalar(
+        select(func.count())
+        .select_from(Experiment)
+        .where(
+            Experiment.dataset_id
+            == UUID(uploaded_dataset["id"])
+        )
+    )
+
+    assert count == 0
+
+
+def test_historical_experiment_supports_new_training_run(
+    client,
+    owner,
+    uploaded_dataset,
+    db_session,
+):
+    from copy import deepcopy
+
+    configuration = make_configuration(
+        selected_models=["logistic_regression"],
+    )
+
+    creation = create_experiment_request(
+        client=client,
+        headers=owner["headers"],
+        dataset_id=uploaded_dataset["id"],
+        configuration=configuration,
+    )
+
+    assert creation.status_code == 201
+
+    experiment_id = UUID(
+        creation.json()["id"]
+    )
+
+    stored_experiment = db_session.get(
+        Experiment,
+        experiment_id,
+    )
+
+    assert stored_experiment is not None
+
+    historical_configuration = deepcopy(
+        stored_experiment.configuration
+    )
+
+    historical_configuration["training"].pop(
+        "optimization"
+    )
+
+    stored_experiment.configuration = (
+        historical_configuration
+    )
+
+    db_session.commit()
+    db_session.expire_all()
+
+    stored_experiment = db_session.get(
+        Experiment,
+        experiment_id,
+    )
+
+    assert "optimization" not in (
+        stored_experiment.configuration["training"]
+    )
+
+    response = execute_training_request(
+        client=client,
+        headers=owner["headers"],
+        experiment_id=experiment_id,
+    )
+
+    assert response.status_code == 201
+
+    body = response.json()
+
+    assert body["status"] == "succeeded"
+
+    assert body["configuration_snapshot"]["training"][
+        "optimization"
+    ] == {
+        "enabled": False,
+        "n_trials": 15,
+        "timeout_seconds": 60,
+    }
+
+    assert (
+        body["selection_result"]["optimization_results"]
+        == []
+    )
+
+    assert body["best_model_name"] == (
+        "logistic_regression"
+    )
+
+    assert (
+        body["training_metadata"]["best_model_hyperparameters"]
+        == body["configuration_snapshot"]["training"]
+        ["hyperparameters"]["logistic_regression"]
+    )
+
+    db_session.expire_all()
+
+    stored_run = db_session.get(
+        TrainingRun,
+        UUID(body["id"]),
+    )
+
+    assert stored_run.configuration_snapshot == (
+        body["configuration_snapshot"]
+    )
+
+    stored_experiment = db_session.get(
+        Experiment,
+        experiment_id,
+    )
+
+    assert stored_experiment.configuration == (
+        historical_configuration
+    )
+
+    assert_no_cache(response)

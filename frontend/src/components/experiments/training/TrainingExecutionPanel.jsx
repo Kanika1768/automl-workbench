@@ -22,6 +22,10 @@ import {
   formatMetricName,
 } from '../../../lib/formatters'
 
+import {
+  getTrainingWorkload,
+} from '../../../lib/trainingWorkload'
+
 function TrainingStatistic({
   label,
   children,
@@ -41,6 +45,7 @@ function TrainingStatistic({
 
 function TrainingFeedback({
   execution,
+  optimizationEnabled,
 }) {
   if (execution.isSubmitting) {
     return (
@@ -48,11 +53,10 @@ function TrainingFeedback({
         variant="info"
         title="Training in progress"
       >
-        The server is preparing the dataset,
-        comparing classification algorithms through
-        cross-validation, fitting the winning model
-        and evaluating it on the held-out test set.
-        This may take several minutes.
+        {optimizationEnabled
+          ? 'The server is preparing the dataset, evaluating baseline configurations and searching additional hyperparameter configurations through cross-validation. The winning model will be fitted and evaluated on the held-out test set.'
+          : 'The server is preparing the dataset, comparing classification algorithms through cross-validation, fitting the winning model and evaluating it on the held-out test set.'}
+        {' '}This may take several minutes.
       </Alert>
     )
   }
@@ -150,26 +154,21 @@ export function TrainingExecutionPanel({
 }) {
   const training = configuration?.training
 
-  const selectedModels = Array.isArray(
-    training?.selected_models,
-  )
-    ? training.selected_models
-    : []
+  const workload =
+    getTrainingWorkload(configuration)
 
-  const modelCount = selectedModels.length
-
-  const foldCount =
-    training?.cross_validation?.n_splits
-
-  const validFoldCount =
-    Number.isInteger(foldCount) &&
-    foldCount >= 2 &&
-    foldCount <= 10
-
-  const plannedFits =
-    modelCount > 0 && validFoldCount
-      ? modelCount * foldCount
-      : null
+  const {
+    isValid,
+    strategy,
+    optimizationEnabled,
+    modelCount,
+    foldCount,
+    validFoldCount,
+    baselineFits,
+    additionalTrials,
+    plannedFits,
+    searchBudgetSeconds,
+  } = workload
 
   const latestHistoryAvailable =
     history.isSuccess &&
@@ -181,8 +180,7 @@ export function TrainingExecutionPanel({
 
   const canStartTraining =
     !disabled &&
-    modelCount > 0 &&
-    validFoldCount &&
+    isValid &&
     execution.canStartTraining &&
     historyReady
 
@@ -209,6 +207,16 @@ export function TrainingExecutionPanel({
       <CardContent className="space-y-5">
         <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
           <TrainingStatistic
+            label="Training strategy"
+          >
+            {strategy === 'optimized'
+              ? 'Optimized'
+              : strategy === 'standard'
+                ? 'Standard'
+                : '—'}
+          </TrainingStatistic>
+
+          <TrainingStatistic
             label="Selected algorithms"
           >
             {formatNumber(modelCount)}
@@ -231,22 +239,70 @@ export function TrainingExecutionPanel({
           </TrainingStatistic>
 
           <TrainingStatistic
-            label="Planned CV fits"
+            label="Maximum planned CV fits"
           >
             {formatNumber(plannedFits)}
           </TrainingStatistic>
+
+          {optimizationEnabled && (
+            <>
+              <TrainingStatistic
+                label="Baseline CV fits"
+              >
+                {formatNumber(baselineFits)}
+              </TrainingStatistic>
+
+              <TrainingStatistic
+                label="Additional search trials"
+              >
+                {formatNumber(additionalTrials)}
+              </TrainingStatistic>
+
+              <TrainingStatistic
+                label="Nominal search budget"
+              >
+                {searchBudgetSeconds === null
+                  ? '—'
+                  : `${formatNumber(searchBudgetSeconds)} seconds`}
+              </TrainingStatistic>
+            </>
+          )}
         </dl>
 
         <p className="text-xs leading-relaxed text-text-secondary">
-          Planned fits represent the selected
-          algorithms multiplied by the number of
-          cross-validation folds. Actual fits may
-          be fewer if candidates are skipped or fail.
-          The winning model is fitted separately.
+          {optimizationEnabled
+            ? 'Maximum planned fits include baseline cross-validation and all configured search trials. Actual fits may be fewer because of search timeouts, skipped candidates or failed trials.'
+            : 'Planned fits represent the selected algorithms multiplied by the number of cross-validation folds. Actual fits may be fewer if candidates are skipped or fail.'}
+          {' '}The winning model is fitted separately.
         </p>
+
+        {!isValid && (
+          <Alert
+            variant="warning"
+            title="Invalid training configuration"
+          >
+            Review the saved algorithm selection,
+            cross-validation settings and optimization
+            configuration before starting training.
+          </Alert>
+        )}
+
+        {optimizationEnabled && isValid && (
+          <Alert
+            variant="info"
+            title="Optimization search budget"
+          >
+            The search timeout is a soft limit
+            for each algorithm. Baseline evaluation,
+            ongoing trials, final model fitting and
+            holdout evaluation may increase the
+            total training duration.
+          </Alert>
+        )}
 
         <TrainingFeedback
           execution={execution}
+          optimizationEnabled={optimizationEnabled}
         />
 
         {!execution.isSubmitting &&

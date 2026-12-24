@@ -857,3 +857,727 @@ describe('ExperimentTrainingWorkspace', () => {
     ).not.toHaveBeenCalled()
   })
 })
+
+// ============================================================
+// Optimization-aware training execution
+// ============================================================
+
+describe('Optimization-aware training execution', () => {
+  function makeOptimizedExperiment() {
+    const experiment = makeExperiment()
+
+    experiment.configuration.training.selected_models = [
+      'logistic_regression',
+      'random_forest',
+    ]
+
+    experiment.configuration.training
+      .cross_validation.n_splits = 3
+
+    experiment.configuration.training.optimization = {
+      enabled: true,
+      n_trials: 12,
+      timeout_seconds: 90,
+    }
+
+    return experiment
+  }
+
+  function expectTrainingStatistic(label, value) {
+    const term = screen.getByText(label, {
+      selector: 'dt',
+      exact: true,
+    })
+
+    expect(term.nextElementSibling)
+      .toHaveTextContent(String(value))
+  }
+
+  it('displays the optimized training workload', async () => {
+    render(
+      <ExperimentTrainingWorkspace
+        experiment={makeOptimizedExperiment()}
+      />,
+    )
+
+    expectTrainingStatistic(
+      'Training strategy',
+      'Optimized',
+    )
+
+    expectTrainingStatistic(
+      'Selected algorithms',
+      '2',
+    )
+
+    expectTrainingStatistic(
+      'Cross-validation',
+      '3 folds',
+    )
+
+    expectTrainingStatistic(
+      'Maximum planned CV fits',
+      '78',
+    )
+
+    expectTrainingStatistic(
+      'Baseline CV fits',
+      '6',
+    )
+
+    expectTrainingStatistic(
+      'Additional search trials',
+      '24',
+    )
+
+    expectTrainingStatistic(
+      'Nominal search budget',
+      '180 seconds',
+    )
+
+    expect(
+      screen.getByText(
+        /The search timeout is a soft limit/,
+      ),
+    ).toBeInTheDocument()
+
+    await screen.findByRole('button', {
+      name: 'Start training',
+    })
+  })
+
+  it('preserves standard training for historical configurations', async () => {
+    const experiment = makeOptimizedExperiment()
+
+    delete experiment.configuration.training.optimization
+
+    render(
+      <ExperimentTrainingWorkspace
+        experiment={experiment}
+      />,
+    )
+
+    expectTrainingStatistic(
+      'Training strategy',
+      'Standard',
+    )
+
+    expectTrainingStatistic(
+      'Maximum planned CV fits',
+      '6',
+    )
+
+    expect(
+      screen.queryByText(
+        'Additional search trials',
+        { exact: true },
+      ),
+    ).not.toBeInTheDocument()
+
+    expect(
+      screen.queryByText(
+        'Nominal search budget',
+        { exact: true },
+      ),
+    ).not.toBeInTheDocument()
+
+    await screen.findByRole('button', {
+      name: 'Start training',
+    })
+  })
+
+  it('prevents execution with invalid optimization settings', async () => {
+    const user = userEvent.setup()
+
+    const experiment = makeOptimizedExperiment()
+
+    experiment.configuration.training
+      .optimization.n_trials = 31
+
+    render(
+      <ExperimentTrainingWorkspace
+        experiment={experiment}
+      />,
+    )
+
+    await screen.findByRole('button', {
+      name: /view results/i,
+    })
+
+    const startButton = screen.getByRole(
+      'button',
+      { name: 'Start training' },
+    )
+
+    expect(startButton).toBeDisabled()
+
+    expect(
+      screen.getByText(
+        'Invalid training configuration',
+        { exact: true },
+      ),
+    ).toBeInTheDocument()
+
+    await user.click(startButton)
+
+    expect(executeTrainingRun)
+      .not.toHaveBeenCalled()
+  })
+
+  it('prevents optimized training while another run is active', async () => {
+    listTrainingRuns.mockResolvedValue(
+      makeHistory([
+        makeRun({
+          status: 'running',
+          best_model_name: null,
+          best_cv_score: null,
+          completed_at: null,
+        }),
+      ]),
+    )
+
+    render(
+      <ExperimentTrainingWorkspace
+        experiment={makeOptimizedExperiment()}
+      />,
+    )
+
+    expect(
+      await screen.findByText(
+        'Training run already active',
+        { exact: true },
+      ),
+    ).toBeInTheDocument()
+
+    expect(
+      screen.getByRole('button', {
+        name: 'Start training',
+      }),
+    ).toBeDisabled()
+
+    expect(executeTrainingRun)
+      .not.toHaveBeenCalled()
+  })
+})
+
+
+// ============================================================
+// Optimized training confirmation
+// ============================================================
+
+describe('Optimized training confirmation', () => {
+  function makeOptimizedExperiment() {
+    const experiment = makeExperiment()
+
+    experiment.configuration.training.optimization = {
+      enabled: true,
+      n_trials: 12,
+      timeout_seconds: 90,
+    }
+
+    return experiment
+  }
+
+  async function openConfirmation(user) {
+    render(
+      <ExperimentTrainingWorkspace
+        experiment={makeOptimizedExperiment()}
+      />,
+    )
+
+    await screen.findByRole('button', {
+      name: /view results/i,
+    })
+
+    const startButton = screen.getByRole(
+      'button',
+      { name: 'Start training' },
+    )
+
+    expect(startButton).toBeEnabled()
+
+    await user.click(startButton)
+
+    return screen.getByRole('dialog', {
+      name: 'Start model training?',
+    })
+  }
+
+  it('explains optimization before execution and allows cancellation', async () => {
+    const user = userEvent.setup()
+
+    const dialog = await openConfirmation(user)
+
+    expect(
+      within(dialog).getByText(
+        /search additional hyperparameter configurations/,
+      ),
+    ).toBeInTheDocument()
+
+    expect(
+      within(dialog).getByText(
+        /Optimization may take longer than standard training/,
+      ),
+    ).toBeInTheDocument()
+
+    expect(executeTrainingRun)
+      .not.toHaveBeenCalled()
+
+    await user.click(
+      within(dialog).getByRole('button', {
+        name: 'Cancel',
+      }),
+    )
+
+    expect(
+      screen.queryByRole('dialog'),
+    ).not.toBeInTheDocument()
+
+    expect(executeTrainingRun)
+      .not.toHaveBeenCalled()
+  })
+
+  it('executes optimized training only after confirmation', async () => {
+    const user = userEvent.setup()
+
+    executeTrainingRun.mockResolvedValue(
+      makeRunDetails(),
+    )
+
+    const dialog = await openConfirmation(user)
+
+    expect(executeTrainingRun)
+      .not.toHaveBeenCalled()
+
+    await user.click(
+      within(dialog).getByRole('button', {
+        name: 'Start training',
+      }),
+    )
+
+    expect(
+      await screen.findByText(
+        'Training completed successfully',
+        { exact: true },
+      ),
+    ).toBeInTheDocument()
+
+    expect(executeTrainingRun)
+      .toHaveBeenCalledExactlyOnceWith(
+        EXPERIMENT_ID,
+        {
+          signal: expect.any(AbortSignal),
+          searchBudgetSeconds:
+            makeOptimizedExperiment()
+              .configuration.training.selected_models.length * 90,
+        },
+      )
+
+    expect(listTrainingRuns.mock.calls.length)
+      .toBeGreaterThanOrEqual(2)
+  })
+})
+
+
+// ============================================================
+// Persisted optimization results integration
+// ============================================================
+
+vi.mock('./OptimizationHistoryChart', () => ({
+  OptimizationHistoryChart: ({
+    history,
+    selectionMetric,
+  }) => (
+    <div
+      data-testid="workspace-optimization-chart"
+      data-model={history.model_name}
+      data-metric={selectionMetric}
+    />
+  ),
+}))
+
+
+function makeWorkspaceSelection({
+  optimized = true,
+  failed = false,
+} = {}) {
+  const baseline = {
+    model_name: 'svm',
+    selection_metric: 'f1_macro',
+    status: failed ? 'failed' : 'success',
+
+    hyperparameters: {
+      C: 1,
+      kernel: 'rbf',
+      gamma: 'scale',
+      degree: 3,
+      class_weight: null,
+    },
+
+    fold_scores: failed
+      ? []
+      : [0.9, 0.9, 0.9, 0.9, 0.9],
+
+    mean_score: failed ? null : 0.9,
+    std_score: failed ? null : 0,
+    duration_seconds: 0.2,
+
+    error_message: failed
+      ? 'Baseline evaluation failed.'
+      : null,
+  }
+
+  const trial = {
+    ...baseline,
+
+    hyperparameters: {
+      ...baseline.hyperparameters,
+      C: 2.5,
+    },
+
+    fold_scores: failed
+      ? []
+      : [0.96, 0.96, 0.96, 0.96, 0.96],
+
+    mean_score: failed ? null : 0.96,
+
+    error_message: failed
+      ? 'Search trial evaluation failed.'
+      : null,
+  }
+
+  const selected =
+    optimized && !failed
+      ? trial
+      : baseline
+
+  return {
+    selection_metric: 'f1_macro',
+    n_splits: 5,
+    cv_random_state: 42,
+
+    candidates: [selected],
+
+    ranked_candidates: failed
+      ? []
+      : [selected],
+
+    best_model_name: failed
+      ? null
+      : 'svm',
+
+    successful_count: failed ? 0 : 1,
+    failed_count: failed ? 1 : 0,
+    skipped_count: 0,
+
+    total_duration_seconds:
+      optimized ? 0.4 : 0.2,
+
+    optimization_results: optimized
+      ? [
+          {
+            model_name: 'svm',
+            baseline,
+
+            trials: [
+              {
+                trial_number: 0,
+                result: trial,
+              },
+            ],
+
+            best_candidate: selected,
+            best_trial_number: failed ? null : 0,
+            requested_trials: 1,
+            timeout_seconds: 60,
+            duration_seconds: 0.4,
+            completed_trials: failed ? 0 : 1,
+            failed_trials: failed ? 1 : 0,
+            skipped_trials: 0,
+          },
+        ]
+      : [],
+  }
+}
+
+
+function makeOptimizedWorkspaceRun({
+  failed = false,
+} = {}) {
+  const selection =
+    makeWorkspaceSelection({ failed })
+
+  const run =
+    makeEvaluatedRunDetails()
+
+  const training =
+    run.configuration_snapshot.training
+
+  training.selected_models = ['svm']
+  training.selection_metric = 'f1_macro'
+  training.cross_validation.n_splits = 5
+  training.cross_validation.random_state = 42
+
+  training.optimization = {
+    enabled: true,
+    n_trials: 1,
+    timeout_seconds: 60,
+  }
+
+  run.selection_result = selection
+
+  if (failed) {
+    return {
+      ...run,
+      status: 'failed',
+      best_model_name: null,
+      best_cv_score: null,
+      error_message:
+        'No candidate completed cross-validation successfully.',
+      evaluation_result: null,
+      training_metadata: null,
+    }
+  }
+
+  run.best_model_name =
+    selection.best_model_name
+
+  run.best_cv_score =
+    selection.ranked_candidates[0].mean_score
+
+  run.training_metadata.best_model_hyperparameters =
+    selection.ranked_candidates[0].hyperparameters
+
+  return run
+}
+
+
+async function openWorkspaceRun(user) {
+  await user.click(
+    await screen.findByRole('button', {
+      name: /view results/i,
+    }),
+  )
+
+  await screen.findByText(
+    `Run ID: ${RUN_ID}`,
+  )
+}
+
+
+describe('Persisted optimization results integration', () => {
+  it('displays optimization results alongside successful training results', async () => {
+    const user = userEvent.setup()
+
+    getTrainingRun.mockResolvedValue(
+      makeOptimizedWorkspaceRun(),
+    )
+
+    renderWorkspace()
+
+    await openWorkspaceRun(user)
+
+    expect(
+      screen.getByRole('region', {
+        name: 'Model comparison',
+      }),
+    ).toBeInTheDocument()
+
+    const optimization =
+      screen.getByRole('region', {
+        name: 'Hyperparameter optimization results',
+      })
+
+    expect(
+      within(optimization).getByRole('table', {
+        name: 'Baseline and selected configuration comparison',
+      }),
+    ).toBeInTheDocument()
+
+    expect(
+      within(optimization).getByRole('table', {
+        name: 'Optimization trial history',
+      }),
+    ).toBeInTheDocument()
+
+    expect(
+      within(optimization).getByTestId(
+        'workspace-optimization-chart',
+      ),
+    ).toHaveAttribute(
+      'data-model',
+      'svm',
+    )
+
+    expect(
+      within(optimization).getByTestId(
+        'workspace-optimization-chart',
+      ),
+    ).toHaveAttribute(
+      'data-metric',
+      'f1_macro',
+    )
+
+    expect(
+      screen.getByRole('heading', {
+        name: 'Confusion matrix',
+      }),
+    ).toBeInTheDocument()
+  })
+
+  it('preserves optimization diagnostics for a failed training run', async () => {
+    const user = userEvent.setup()
+
+    const run =
+      makeOptimizedWorkspaceRun({
+        failed: true,
+      })
+
+    listTrainingRuns.mockResolvedValue(
+      makeHistory([
+        makeRun({
+          status: 'failed',
+          best_model_name: null,
+          best_cv_score: null,
+          error_message: run.error_message,
+        }),
+      ]),
+    )
+
+    getTrainingRun.mockResolvedValue(run)
+
+    renderWorkspace()
+
+    await openWorkspaceRun(user)
+
+    expect(
+      screen.getByText('Training failed', {
+        exact: true,
+      }),
+    ).toBeInTheDocument()
+
+    const optimization =
+      screen.getByRole('region', {
+        name: 'Hyperparameter optimization results',
+      })
+
+    expect(
+      within(optimization).getByText(
+        /Neither the baseline nor the recorded trials/,
+      ),
+    ).toBeInTheDocument()
+
+    expect(
+      within(optimization).getByText(
+        'Search trial evaluation failed.',
+        { exact: true },
+      ),
+    ).toBeInTheDocument()
+
+    expect(
+      screen.queryByRole('heading', {
+        name: 'Confusion matrix',
+      }),
+    ).not.toBeInTheDocument()
+  })
+
+  it.each([
+    'standard',
+    'historical',
+  ])('does not display optimization results for a %s run', async (strategy) => {
+    const user = userEvent.setup()
+
+    const selection =
+      makeWorkspaceSelection({
+        optimized: false,
+      })
+
+    if (strategy === 'historical') {
+      delete selection.optimization_results
+    }
+
+    const run =
+      makeEvaluatedRunDetails({
+        selection_result: selection,
+        best_cv_score: 0.9,
+      })
+
+    if (strategy === 'historical') {
+      delete run.configuration_snapshot
+        .training.optimization
+    }
+
+    getTrainingRun.mockResolvedValue(run)
+
+    renderWorkspace()
+
+    await openWorkspaceRun(user)
+
+    expect(
+      screen.getByRole('region', {
+        name: 'Model comparison',
+      }),
+    ).toBeInTheDocument()
+
+    expect(
+      screen.queryByRole('region', {
+        name: 'Hyperparameter optimization results',
+      }),
+    ).not.toBeInTheDocument()
+
+    expect(
+      screen.queryByTestId(
+        'workspace-optimization-chart',
+      ),
+    ).not.toBeInTheDocument()
+  })
+
+  it('uses persisted optimization history even when current optimization is disabled', async () => {
+    const user = userEvent.setup()
+
+    const experiment =
+      makeExperiment()
+
+    experiment.configuration.training.optimization = {
+      enabled: false,
+      n_trials: 15,
+      timeout_seconds: 60,
+    }
+
+    getTrainingRun.mockResolvedValue(
+      makeOptimizedWorkspaceRun(),
+    )
+
+    render(
+      <ExperimentTrainingWorkspace
+        experiment={experiment}
+      />,
+    )
+
+    await openWorkspaceRun(user)
+
+    const optimization =
+      screen.getByRole('region', {
+        name: 'Hyperparameter optimization results',
+      })
+
+    expect(
+      within(optimization).getByRole('table', {
+        name: 'Optimization trial history',
+      }),
+    ).toBeInTheDocument()
+
+    expect(
+      within(optimization).getByTestId(
+        'workspace-optimization-chart',
+      ),
+    ).toHaveAttribute(
+      'data-model',
+      'svm',
+    )
+
+    expect(
+      executeTrainingRun,
+    ).not.toHaveBeenCalled()
+  })
+})

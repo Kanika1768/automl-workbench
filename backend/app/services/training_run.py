@@ -129,6 +129,7 @@ def collect_environment_metadata() -> dict[str, str]:
     return {
         "python": platform.python_version(),
         "scikit_learn": version("scikit-learn"),
+        "optuna": version("optuna"),
         "pandas": version("pandas"),
         "numpy": version("numpy"),
         "scipy": version("scipy"),

@@ -1670,3 +1670,285 @@ def test_history_json_serialization(summary):
     assert set(payload["runs"][0]) == set(
         TrainingRunSummaryResponse.model_fields
     )
+
+
+# ============================================================
+# Optimized training result validation
+# ============================================================
+
+
+@pytest.fixture(scope="module")
+def optimized_training_result():
+
+    config = ExperimentConfig.model_validate({
+        "data_preparation": {
+            "feature_selection": {
+                "target_column": "target",
+            },
+        },
+        "training": {
+            "selected_models": [
+                "logistic_regression",
+                "svm",
+            ],
+            "optimization": {
+                "enabled": True,
+                "n_trials": 6,
+                "timeout_seconds": 60,
+            },
+        },
+    })
+
+    return train_classification_model(
+        dataframe=load_iris(as_frame=True).frame.copy(),
+        config=config,
+    )
+
+
+@pytest.fixture
+def optimized_run_payload(
+    running_payload,
+    optimized_training_result,
+):
+
+    result = optimized_training_result.to_dict()
+
+    payload = deepcopy(running_payload)
+
+    payload.update(
+        status="succeeded",
+        configuration_snapshot=result["config"],
+        completed_at=payload["started_at"] + timedelta(
+            seconds=optimized_training_result.total_duration_seconds
+        ),
+        best_model_name=result["best_model_name"],
+        best_cv_score=result["best_cv_score"],
+        selection_result=deepcopy(
+            result["selection_result"]
+        ),
+        evaluation_result=deepcopy(
+            result["evaluation_result"]
+        ),
+        training_metadata=deepcopy({
+            field: result[field]
+            for field in METADATA_FIELDS
+        }),
+    )
+
+    return payload
+
+
+def test_valid_optimized_training_run(
+    optimized_run_payload,
+    optimized_training_result,
+):
+
+    response = TrainingRunResponse.model_validate(
+        optimized_run_payload
+    )
+
+    assert response.configuration_snapshot.training.optimization.enabled
+
+    assert len(
+        response.selection_result.optimization_results
+    ) == 2
+
+    assert (
+        response.training_metadata.best_model_hyperparameters
+        == optimized_training_result.best_model_hyperparameters
+    )
+
+    estimator = (
+        optimized_training_result.fitted_pipeline.steps[-1][1]
+    )
+
+    actual_parameters = estimator.get_params(deep=False)
+
+    for name, value in (
+        response.training_metadata.best_model_hyperparameters.items()
+    ):
+        assert actual_parameters[name] == value
+
+
+def test_optimized_run_requires_history(
+    optimized_run_payload,
+):
+
+    optimized_run_payload["selection_result"][
+        "optimization_results"
+    ] = ()
+
+    with pytest.raises(
+        ValidationError,
+        match="Optimized runs require optimization history",
+    ):
+        TrainingRunResponse.model_validate(
+            optimized_run_payload
+        )
+
+
+def test_standard_run_rejects_optimization_history(
+    optimized_run_payload,
+):
+
+    optimized_run_payload["configuration_snapshot"][
+        "training"
+    ]["optimization"]["enabled"] = False
+
+    with pytest.raises(
+        ValidationError,
+        match="Standard runs cannot contain",
+    ):
+        TrainingRunResponse.model_validate(
+            optimized_run_payload
+        )
+
+
+@pytest.mark.parametrize(
+    ("field", "value", "message"),
+    [
+        (
+            "requested_trials",
+            7,
+            "Optimization trial budget does not match",
+        ),
+        (
+            "timeout_seconds",
+            90,
+            "Optimization timeout does not match",
+        ),
+    ],
+)
+def test_optimization_budget_matches_snapshot(
+    optimized_run_payload,
+    field,
+    value,
+    message,
+):
+
+    history = optimized_run_payload["selection_result"][
+        "optimization_results"
+    ][0]
+
+    history[field] = value
+
+    with pytest.raises(
+        ValidationError,
+        match=message,
+    ):
+        TrainingRunResponse.model_validate(
+            optimized_run_payload
+        )
+
+
+def test_optimization_rejects_incorrect_winning_trial(
+    optimized_run_payload,
+):
+
+    history = optimized_run_payload["selection_result"][
+        "optimization_results"
+    ][0]
+
+    original = history["best_trial_number"]
+
+    history["best_trial_number"] = (
+        0 if original is None else None
+    )
+
+    with pytest.raises(
+        ValidationError,
+        match="Winning optimization trial number",
+    ):
+        TrainingRunResponse.model_validate(
+            optimized_run_payload
+        )
+
+
+def test_optimization_rejects_duplicate_trial_numbers(
+    optimized_run_payload,
+):
+
+    history = optimized_run_payload["selection_result"][
+        "optimization_results"
+    ][0]
+
+    history["trials"][1]["trial_number"] = 0
+
+    with pytest.raises(
+        ValidationError,
+        match="Optimization trial numbers must be consecutive",
+    ):
+        TrainingRunResponse.model_validate(
+            optimized_run_payload
+        )
+
+
+def test_optimization_rejects_invalid_baseline_snapshot(
+    optimized_run_payload,
+):
+
+    optimized_run_payload["configuration_snapshot"][
+        "training"
+    ]["hyperparameters"]["logistic_regression"]["C"] = 2.0
+
+    with pytest.raises(
+        ValidationError,
+        match="Baseline hyperparameters do not match",
+    ):
+        TrainingRunResponse.model_validate(
+            optimized_run_payload
+        )
+
+
+@pytest.mark.parametrize(
+    "invalid_parameters",
+    [
+        {"C": -1.0},
+        {"C": 1.0},
+    ],
+)
+def test_optimization_rejects_invalid_trial_parameters(
+    optimized_run_payload,
+    invalid_parameters,
+):
+
+    history = optimized_run_payload["selection_result"][
+        "optimization_results"
+    ][0]
+
+    trial = next(
+        item
+        for item in history["trials"]
+        if item["trial_number"] != history["best_trial_number"]
+    )
+
+    trial["result"]["hyperparameters"] = invalid_parameters
+
+    with pytest.raises(ValidationError):
+        TrainingRunResponse.model_validate(
+            optimized_run_payload
+        )
+
+
+def test_historical_run_without_optimization_fields(
+    successful_payload,
+):
+
+    successful_payload["configuration_snapshot"][
+        "training"
+    ].pop("optimization", None)
+
+    successful_payload["selection_result"].pop(
+        "optimization_results",
+        None,
+    )
+
+    response = TrainingRunResponse.model_validate(
+        successful_payload
+    )
+
+    assert not (
+        response.configuration_snapshot.training.optimization.enabled
+    )
+
+    assert response.selection_result.optimization_results == ()

@@ -768,3 +768,106 @@ describe('ExperimentWizard cancellation', () => {
     ).toHaveBeenCalledTimes(1)
   })
 })
+
+
+// ============================================================
+// Optimization configuration workflow
+// ============================================================
+
+describe('ExperimentWizard optimization workflow', () => {
+  it('preserves optimization settings across navigation and submission', async () => {
+    const { props } = renderWizard()
+
+    const targetSelect = await openFeatures()
+
+    fireEvent.change(targetSelect, {
+      target: {
+        value: 'churn',
+      },
+    })
+
+    // Feature selection -> Data preparation.
+    clickButton('Continue')
+
+    // Data preparation -> Model configuration.
+    clickButton('Continue')
+
+    const checkboxName =
+      'Enable automatic hyperparameter optimization'
+
+    fireEvent.click(
+      screen.getByRole('checkbox', {
+        name: checkboxName,
+      }),
+    )
+
+    fireEvent.change(
+      screen.getByRole('spinbutton', {
+        name: 'Trials per algorithm',
+      }),
+      {
+        target: { value: '12' },
+      },
+    )
+
+    fireEvent.change(
+      screen.getByRole('spinbutton', {
+        name: 'Search timeout (seconds)',
+      }),
+      {
+        target: { value: '90' },
+      },
+    )
+
+    // Model configuration -> Evaluation.
+    clickButton('Continue')
+
+    // Return to model configuration.
+    clickButton('Back')
+
+    expect(
+      screen.getByRole('checkbox', {
+        name: checkboxName,
+      }),
+    ).toBeChecked()
+
+    expect(
+      screen.getByRole('spinbutton', {
+        name: 'Trials per algorithm',
+      }),
+    ).toHaveValue(12)
+
+    expect(
+      screen.getByRole('spinbutton', {
+        name: 'Search timeout (seconds)',
+      }),
+    ).toHaveValue(90)
+
+    // Model configuration -> Evaluation -> Review.
+    clickButton('Continue')
+    clickButton('Continue')
+
+    clickButton('Create experiment')
+
+    await waitFor(() => {
+      expect(props.onSubmit)
+        .toHaveBeenCalledTimes(1)
+    })
+
+    const payload =
+      props.onSubmit.mock.calls[0][0]
+
+    expect(
+      payload.configuration.training.optimization,
+    ).toEqual({
+      enabled: true,
+      n_trials: 12,
+      timeout_seconds: 90,
+    })
+
+    expect(
+      payload.configuration.data_preparation
+        .feature_selection.target_column,
+    ).toBe('churn')
+  })
+})

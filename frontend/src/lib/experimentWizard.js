@@ -6,6 +6,7 @@ import {
   validateSplitConfig,
   validateSelectedModels,
   validateHyperparameters,
+  validateOptimizationConfig,
   validateEvaluationConfig,
   validateExperimentForm,
   hasValidationErrors,
@@ -236,6 +237,10 @@ export function validateWizardStep(
 
         ...validateHyperparameters(
           training?.hyperparameters,
+        ),
+
+        ...validateOptimizationConfig(
+          training?.optimization,
         ),
       }
 
