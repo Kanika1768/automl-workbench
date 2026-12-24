@@ -494,6 +494,18 @@ export function ModelsPage() {
 
           {isSuccess && models.length > 0 && (
             <>
+              <Alert
+                variant="info"
+                title="Model artifact compatibility"
+              >
+                Downloaded Joblib pipelines require
+                compatible Python dependencies and the
+                AutoML Workbench preprocessing modules.
+                View model details for recorded runtime
+                versions. Only load artifacts from
+                trusted sources.
+              </Alert>
+
               <RegisteredModelsTable
                 models={models}
                 disabled={busy}

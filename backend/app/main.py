@@ -43,10 +43,38 @@ settings = get_settings()
 logger = logging.getLogger(__name__)
 
 
+def validate_production_configuration() -> None:
+    """Reject invalid essential production configuration."""
+
+    if settings.environment != "production":
+        return
+
+    _ = settings.database_url
+    _ = settings.jwt_signing_key
+
+
+validate_production_configuration()
+
+
 app = FastAPI(
     title=f"{settings.app_name} API",
     description=settings.app_description,
-    version=settings.app_version
+    version=settings.app_version,
+    docs_url=(
+        None
+        if settings.environment == "production"
+        else "/docs"
+    ),
+    redoc_url=(
+        None
+        if settings.environment == "production"
+        else "/redoc"
+    ),
+    openapi_url=(
+        None
+        if settings.environment == "production"
+        else "/openapi.json"
+    ),
 )
 # Register centralized exception handlers
 

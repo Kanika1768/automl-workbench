@@ -6,8 +6,9 @@ const variants = {
   primary:
     'bg-primary text-white hover:bg-primary-hover',
 
-secondary:
-  'border border-control-border bg-surface text-text-primary hover:bg-background',
+  secondary:
+    'border border-control-border bg-surface text-text-primary hover:bg-background',
+
   ghost:
     'bg-transparent text-primary hover:bg-background',
 

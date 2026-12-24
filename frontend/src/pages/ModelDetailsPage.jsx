@@ -583,6 +583,20 @@ function ModelDetailsWorkspace({
 
       {isSuccess && model && (
         <>
+          <Alert
+            variant="info"
+            title="Using exported model artifacts"
+          >
+            The downloaded Joblib artifact contains
+            the fitted preprocessing and classification
+            pipeline. External inference requires
+            compatible Python dependencies and access
+            to the AutoML Workbench preprocessing
+            modules. Refer to the recorded runtime
+            versions for compatibility. Only deserialize
+            Joblib artifacts from trusted sources.
+          </Alert>
+
           <ModelSummary
             model={model}
           />
@@ -615,17 +629,6 @@ function ModelDetailsWorkspace({
               />
             </CardContent>
           </Card>
-
-          <Alert
-            variant="info"
-            title="Using exported model artifacts"
-          >
-            The downloaded Joblib artifact contains
-            the fitted machine learning pipeline.
-            Use a compatible Python environment
-            when loading it. Only deserialize
-            Joblib artifacts from trusted sources.
-          </Alert>
         </>
       )}
 

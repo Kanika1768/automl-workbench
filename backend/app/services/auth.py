@@ -1,38 +1,27 @@
-from uuid import UUID
-from sqlalchemy import update
 from datetime import datetime, timezone
 from functools import lru_cache
-from uuid import uuid4
+from uuid import UUID, uuid4
 
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-
 from app.core.security import (
-    hash_password,
-    verify_password,
     create_access_token,
     generate_refresh_token,
+    get_refresh_token_expiry,
+    hash_password,
     hash_refresh_token,
-    get_refresh_token_expiry
+    verify_password,
 )
+from app.models import RefreshSession, User
 from app.schemas.auth import (
-    RegisterRequest,
     LoginRequest,
-    RefreshRequest,
     LogoutRequest,
-    TokenResponse
-)
-
-from app.models import User, RefreshSession
-
-from app.schemas.auth import (
-    RegisterRequest,
-    LoginRequest,
     RefreshRequest,
-    TokenResponse
+    RegisterRequest,
+    TokenResponse,
 )
 
 # Authentication service exceptions

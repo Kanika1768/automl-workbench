@@ -242,11 +242,11 @@ describe('Application routing', () => {
     ['/experiments', 'Experiments'],
     ['/models', 'Model Registry'],
     ['/predictions', 'Predictions'],
-  ])('renders the correct page for %s', (path, title) => {
+  ])('renders the correct page for %s', async (path, title) => {
     renderApplication(path)
 
     expect(
-      within(screen.getByRole('main')).getByRole(
+      await within(screen.getByRole('main')).findByRole(
         'heading',
         {
           name: title,

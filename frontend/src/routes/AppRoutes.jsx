@@ -16,7 +16,6 @@ import { OverviewPage } from '../pages/OverviewPage'
 import { DatasetsPage } from '../pages/DatasetsPage'
 import { ExperimentsPage } from '../pages/ExperimentsPage'
 import { ModelsPage } from '../pages/ModelsPage'
-import { PredictionsPage } from '../pages/PredictionsPage'
 import { NotFoundPage } from '../pages/NotFoundPage'
 
 import { LoginPage } from '../pages/auth/LoginPage'
@@ -34,6 +33,8 @@ const DatasetAnalysisPage = lazy(() =>
     }),
   ),
 )
+
+
 const ExperimentDetailsPage = lazy(() =>
   import('../pages/ExperimentDetailsPage').then(
     (module) => ({
@@ -65,6 +66,15 @@ const ModelDetailsPage = lazy(() =>
   import('../pages/ModelDetailsPage').then(
     (module) => ({
       default: module.ModelDetailsPage,
+    }),
+  ),
+)
+
+
+const PredictionsPage = lazy(() =>
+  import('../pages/PredictionsPage').then(
+    (module) => ({
+      default: module.PredictionsPage,
     }),
   ),
 )
@@ -195,9 +205,19 @@ export function AppRoutes() {
 
           <Route
             path="predictions"
-            element={<PredictionsPage />}
+            element={
+              <Suspense
+                fallback={
+                  <LoadingState
+                    title="Loading prediction workspace..."
+                    description="Preparing the model inference tools."
+                  />
+                }
+              >
+                <PredictionsPage />
+              </Suspense>
+            }
           />
-
           <Route
             path="*"
             element={<NotFoundPage />}
